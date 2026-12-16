@@ -4,27 +4,20 @@ House Worker is an optional native companion that lets an explicitly enrolled ma
 
 **Current scope: v0.1 pairing and resource-heartbeat foundation.** House-side Model Space enrollment and heartbeat endpoints must be installed before pairing can succeed. The worker does not execute remote inference jobs in this release.
 
-## Build
+## Build, test, and release locally
 
-Requires Go 1.23 or newer. There are no third-party Go dependencies.
-
-```sh
-go test ./...
-go test -race ./...
-go vet ./...
-go build -o house-worker .
-```
-
-Cross-compile:
+**No GitHub Actions, hosted runners, or online build service is required.** Go 1.23 or newer is the only build dependency; the worker has no third-party Go dependencies. The checked-in local scripts are the supported build and release path:
 
 ```sh
-GOOS=linux GOARCH=amd64 go build -o dist/house-worker-linux-amd64 .
-GOOS=linux GOARCH=arm64 go build -o dist/house-worker-linux-arm64 .
-GOOS=windows GOARCH=amd64 go build -o dist/house-worker-windows-amd64.exe .
-GOOS=windows GOARCH=arm64 go build -o dist/house-worker-windows-arm64.exe .
-GOOS=darwin GOARCH=amd64 go build -o dist/house-worker-macos-amd64 .
-GOOS=darwin GOARCH=arm64 go build -o dist/house-worker-macos-arm64 .
+make check       # gofmt validation, unit tests, and go vet
+make race        # optional Go race detector (requires local CGO toolchain)
+make build       # cross-compile all six supported targets into dist/
+make release     # check, build, package, and checksum a local release bundle
 ```
+
+The build matrix is Linux amd64/arm64, Windows amd64/arm64, and macOS amd64/arm64. Cross-compilation is performed by the Go toolchain on your own machine; no target operating system or remote runner is needed. `make release` leaves the binaries, per-binary checksums, and an all-platforms tarball under `dist/`. It does not upload anything.
+
+There are deliberately no GitHub Actions workflows in this repository. GitHub is only the source-code host here; building, testing, and preparing distributable binaries remain local operations. You can distribute the generated artifacts through any hosting or transfer method you control.
 
 The executable is a normal user-space binary. It does not require root, system package installation, a background service, or a phone number.
 
