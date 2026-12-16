@@ -31,7 +31,6 @@ func transferFixture(t *testing.T, name string, blob []byte) (modelTransferPlan,
 		Success:               true,
 		Model:                 name,
 		TransferID:            "123e4567-e89b-42d3-a456-426614174000",
-		TransferID:            "123e4567-e89b-42d3-a456-426614174000",
 		ManifestPath:          "manifests-v2/ollama.com/library/qwen3/4b",
 		ManifestSHA256:        hex.EncodeToString(manifestHash[:]),
 		ManifestSizeBytes:     int64(len(manifest)),
@@ -71,6 +70,9 @@ func TestInstallHouseModelResumesInterruptedBlobTransfer(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/blob"):
 			if got := r.URL.Query().Get("digest"); got != blob.Digest {
 				t.Errorf("blob digest = %q, want %q", got, blob.Digest)
+			}
+			if got := r.URL.Query().Get("transfer_id"); got != plan.TransferID {
+				t.Errorf("transfer ID = %q, want %q", got, plan.TransferID)
 			}
 			if got := r.URL.Query().Get("transfer_id"); got != plan.TransferID {
 				t.Errorf("transfer ID = %q, want %q", got, plan.TransferID)
