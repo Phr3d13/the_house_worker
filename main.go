@@ -183,7 +183,7 @@ func pair(args []string) error {
 	base, err := validateHouseURL(*house)
 	if err != nil { return err }
 
-	caps := collectCapabilities()
+	caps := collectCapabilities(nil)
 	api := newAPIClient(base, "")
 	var enrolled enrollmentResponse
 	if err := api.do(context.Background(), http.MethodPost, "/api/v1/model-space/enroll", enrollmentRequest{
@@ -412,12 +412,22 @@ func saveConfig(path string, cfg config) error {
 	return os.Rename(tmp, path)
 }
 
-func collectCapabilities() capabilities {
+func collectCapabilities(runtimeEngine *houseRuntime) capabilities {
 	var c capabilities
 	c.CPU.LogicalProcessors = runtime.NumCPU()
 	c.Memory = collectMemory()
 	c.GPU = collectNVIDIA()
-	c.Runtimes.Ollama = discoverOllama()
+	c.Runtimes.House = houseRuntimeInfo{
+		Status: "unavailable",
+		Engine: "house-ollama",
+		InstalledModels: []houseModel{},
+		LoadedModels: []houseLoadedModel{},
+	}
+	if runtimeEngine != nil {
+		if info, err := runtimeEngine.info(context.Background()); err == nil {
+			c.Runtimes.House = info
+		}
+	}
 	return c
 }
 
@@ -477,21 +487,3 @@ func collectNVIDIA() gpuInfo {
 	return info
 }
 
-func discoverOllama() ollamaInfo {
-	result := ollamaInfo{Status:"unavailable", Endpoint:ollamaURL, InstalledModels:[]ollamaModel{}, LoadedModels:[]ollamaLoadedModel{}}
-	client := &http.Client{Timeout:1200*time.Millisecond, Transport:&http.Transport{Proxy:nil},
-		CheckRedirect:func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}}
-	get := func(path string, target any) error {
-		resp,err:=client.Get(ollamaURL+path); if err!=nil{return err}; defer resp.Body.Close()
-		if resp.StatusCode!=http.StatusOK{return fmt.Errorf("Ollama HTTP %d",resp.StatusCode)}
-		return json.NewDecoder(io.LimitReader(resp.Body,1<<20)).Decode(target)
-	}
-	var v struct{Version string `json:"version"`}
-	if get("/api/version",&v)!=nil{return result}
-	result.Status="available"; result.Version=v.Version
-	var tags struct{Models []struct{Name string `json:"name"`;Size uint64 `json:"size"`} `json:"models"`}
-	if get("/api/tags",&tags)==nil { for _,m:=range tags.Models { result.InstalledModels=append(result.InstalledModels,ollamaModel{Name:m.Name,SizeBytes:m.Size}) } }
-	var ps struct{Models []struct{Name string `json:"name"`;VRAM uint64 `json:"size_vram"`;Context uint64 `json:"context_length"`} `json:"models"`}
-	if get("/api/ps",&ps)==nil { for _,m:=range ps.Models { result.LoadedModels=append(result.LoadedModels,ollamaLoadedModel{Name:m.Name,VRAMBytes:m.VRAM,ContextLength:m.Context}) } }
-	return result
-}
