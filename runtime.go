@@ -219,7 +219,8 @@ func validateRuntimeManifest(manifest runtimeManifest, goos, goarch string) erro
 			manifest.Platform, manifest.Architecture, goos, goarch,
 		)
 	}
-	if manifest.RuntimeID == "" || len(manifest.RuntimeID) > 192 {
+	if manifest.RuntimeID == "" || manifest.RuntimeID == "." ||
+		manifest.RuntimeID == ".." || len(manifest.RuntimeID) > 192 {
 		return errors.New("House runtime manifest contains an invalid runtime ID")
 	}
 	for _, character := range manifest.RuntimeID {
