@@ -831,6 +831,7 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64*1024), 2*1024*1024)
 	firstContent := time.Time{}
+	sawThinking := false
 	toolCallIndex := 0
 	for scanner.Scan() {
 		var chunk ollamaStreamChunk
@@ -840,7 +841,8 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 		if chunk.Error != "" {
 			return errors.New(chunk.Error)
 		}
-		if chunk.Message.Thinking != "" {
+		if chunk.Message.Thinking != "" && !sawThinking {
+			sawThinking = true
 			if err := emit("activity", map[string]any{"kind": "thinking"}); err != nil {
 				return err
 			}
