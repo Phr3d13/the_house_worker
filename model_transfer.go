@@ -69,7 +69,7 @@ func validModelTransferName(model string) bool {
 			return false
 		}
 	}
-	return !strings.ContainsAny(model, "\\\\x00")
+	return true
 }
 
 func listHouseModels(ctx context.Context, api *apiClient) ([]houseModelSummary, error) {
