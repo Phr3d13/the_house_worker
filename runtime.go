@@ -584,10 +584,28 @@ func (rt *houseRuntime) inspectModelCapabilities(
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&metadata); err != nil {
 		return rt.cacheModelCapabilities(modelID, nil, err.Error())
 	}
-	return rt.cacheModelCapabilities(modelID, metadata.Capabilities, "")
+	allowed := map[string]struct{}{
+		"completion": {}, "tools": {}, "vision": {}, "embedding": {},
+	}
+	capabilities := make([]string, 0, len(metadata.Capabilities))
+	seen := make(map[string]struct{})
+	for _, capability := range metadata.Capabilities {
+		if _, ok := allowed[capability]; !ok {
+			continue
+		}
+		if _, duplicate := seen[capability]; duplicate {
+			continue
+		}
+		seen[capability] = struct{}{}
+		capabilities = append(capabilities, capability)
+	}
+	return rt.cacheModelCapabilities(modelID, capabilities, "")
 }
 
 func (rt *houseRuntime) cacheModelCapabilities(modelID string, capabilities []string, inspectionError string) ([]string, string) {
+	if len(inspectionError) > 160 {
+		inspectionError = inspectionError[:160]
+	}
 	copyOfCapabilities := append([]string(nil), capabilities...)
 	rt.mu.Lock()
 	if rt.modelCapabilitiesCache == nil {
