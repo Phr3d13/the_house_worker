@@ -272,7 +272,10 @@ func validateRuntimeManifest(manifest runtimeManifest, goos, goarch string) erro
 		if _, err := hex.DecodeString(file.SHA256); err != nil {
 			return fmt.Errorf("House runtime manifest contains an invalid SHA-256 digest for %q", file.Path)
 		}
-		if file.Path == manifest.Entrypoint && file.Executable {
+		// Windows executables do not use the Unix executable permission bit.
+		// House therefore marks Windows .exe files as non-executable in the
+		// cross-platform manifest while still identifying them as the entrypoint.
+		if file.Path == manifest.Entrypoint && (goos == "windows" || file.Executable) {
 			entrypointFound = true
 		}
 	}
