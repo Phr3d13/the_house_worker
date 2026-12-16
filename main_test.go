@@ -14,7 +14,7 @@ import (
 
 func TestValidateHouseURL(t *testing.T) {
 	cases := []struct {
-		input string
+		input   string
 		wantErr bool
 	}{
 		{"https://house.example.com:8000", false},
@@ -54,7 +54,7 @@ func TestValidBearer(t *testing.T) {
 }
 
 func TestNormalizeInterval(t *testing.T) {
-	for input, want := range map[int]int{-1:30, 0:30, 1:30, 9:30, 10:10, 30:30, 300:300, 301:300, 900:300} {
+	for input, want := range map[int]int{-1: 30, 0: 30, 1: 30, 9: 30, 10: 10, 30: 30, 300: 300, 301: 300, 900: 300} {
 		if got := normalizeInterval(input); got != want {
 			t.Errorf("normalizeInterval(%d) = %d, want %d", input, got, want)
 		}
@@ -65,12 +65,12 @@ func TestConfigRoundTripAndPermissions(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "house-worker", "config.json")
 	want := config{
-		Version: 1,
-		HouseURL: "https://house.example.com",
-		NodeID: "node-123",
-		NodeToken: "01234567890123456789012345678901",
-		NodeName: "office-gpu",
-		PairedAt: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC),
+		Version:          1,
+		HouseURL:         "https://house.example.com",
+		NodeID:           "node-123",
+		NodeToken:        "01234567890123456789012345678901",
+		NodeName:         "office-gpu",
+		PairedAt:         time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC),
 		HeartbeatSeconds: 30,
 	}
 	if err := saveConfig(path, want); err != nil {
@@ -85,7 +85,9 @@ func TestConfigRoundTripAndPermissions(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(path)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if info.Mode().Perm() != 0600 {
 			t.Errorf("config permissions = %o, want 600", info.Mode().Perm())
 		}
@@ -117,8 +119,8 @@ func TestModelSpaceHTTPContract(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(enrollmentResponse{
-				NodeID: "node-123",
-				NodeToken: "01234567890123456789012345678901",
+				NodeID:           "node-123",
+				NodeToken:        "01234567890123456789012345678901",
 				HeartbeatSeconds: 30,
 			})
 		}))
@@ -128,7 +130,7 @@ func TestModelSpaceHTTPContract(t *testing.T) {
 		var response enrollmentResponse
 		err := api.do(context.Background(), http.MethodPost, "/api/v1/model-space/enroll", enrollmentRequest{
 			EnrollmentKey: "one-time-enrollment-key",
-			Node: enrollmentNodeForTest(),
+			Node:          enrollmentNodeForTest(),
 		}, &response)
 		if err != nil {
 			t.Fatalf("enrollment request failed: %v", err)
@@ -137,7 +139,6 @@ func TestModelSpaceHTTPContract(t *testing.T) {
 			t.Fatalf("unexpected top-level enrollment response: %#v", response)
 		}
 	})
-
 
 }
 
@@ -148,12 +149,12 @@ func enrollmentNodeForTest() enrollmentNode {
 	caps.GPU = gpuInfo{Status: "unknown", Source: "nvidia-smi", Devices: []gpuDevice{}}
 	caps.Runtimes.House = houseRuntimeInfo{Status: "unavailable", Engine: "house-ollama", InstalledModels: []houseModel{}, LoadedModels: []houseLoadedModel{}}
 	return enrollmentNode{
-		Name: "test-worker",
+		Name:          "test-worker",
 		WorkerVersion: version,
-		Platform: "linux",
-		Architecture: "amd64",
-		Availability: "available",
-		Capabilities: caps,
+		Platform:      "linux",
+		Architecture:  "amd64",
+		Availability:  "available",
+		Capabilities:  caps,
 	}
 }
 
@@ -164,8 +165,6 @@ func capabilitiesForTest() capabilities {
 func boolPointerForTest(value bool) *bool {
 	return &value
 }
-
-
 
 func TestValidateRuntimeRelativePath(t *testing.T) {
 	for _, path := range []string{"ollama", "build/lib/ollama/libcuda.so", "lib/ollama/cuda_v13/libggml.so"} {

@@ -28,7 +28,7 @@ const (
 
 var (
 	modelTransferDigestPattern = regexp.MustCompile("^sha256:([0-9a-f]{64})$")
-	modelTransferIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+	modelTransferIDPattern     = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 )
 
 type modelTransferBlob struct {

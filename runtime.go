@@ -97,19 +97,19 @@ type houseRuntime struct {
 }
 
 type inferenceRequest struct {
-	RequestID      string                 `json:"request_id"`
-	TurnID         string                 `json:"turn_id"`
-	ResidentID     string                 `json:"resident_id"`
-	Model          struct {
+	RequestID  string `json:"request_id"`
+	TurnID     string `json:"turn_id"`
+	ResidentID string `json:"resident_id"`
+	Model      struct {
 		ProviderID string `json:"provider_id"`
 		ModelID    string `json:"model_id"`
 	} `json:"model"`
-	Messages       []map[string]any      `json:"messages"`
-	Tools          []map[string]any      `json:"tools"`
-	Options        map[string]any        `json:"options"`
-	Thinking       *bool                 `json:"thinking,omitempty"`
-	ResponseFormat map[string]any        `json:"response_format,omitempty"`
-	DeadlineAt     string                `json:"deadline_at,omitempty"`
+	Messages       []map[string]any `json:"messages"`
+	Tools          []map[string]any `json:"tools"`
+	Options        map[string]any   `json:"options"`
+	Thinking       *bool            `json:"thinking,omitempty"`
+	ResponseFormat map[string]any   `json:"response_format,omitempty"`
+	DeadlineAt     string           `json:"deadline_at,omitempty"`
 }
 
 type inferenceJob struct {
@@ -342,7 +342,7 @@ func ensureRuntimeFile(ctx context.Context, api *apiClient, rootDir string, file
 	request.Header.Set("Authorization", "Bearer "+api.token)
 
 	client := &http.Client{
-		Timeout: 0,
+		Timeout:   0,
 		Transport: &http.Transport{Proxy: nil},
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -557,7 +557,7 @@ func (rt *houseRuntime) start(ctx context.Context) error {
 
 func (rt *houseRuntime) waitReady(ctx context.Context) error {
 	client := &http.Client{
-		Timeout: 1500 * time.Millisecond,
+		Timeout:   1500 * time.Millisecond,
 		Transport: &http.Transport{Proxy: nil},
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -730,7 +730,7 @@ func (rt *houseRuntime) info(ctx context.Context) (houseRuntimeInfo, error) {
 		LoadedModels:    []houseLoadedModel{},
 	}
 	client := &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout:   5 * time.Second,
 		Transport: &http.Transport{Proxy: nil},
 	}
 
@@ -906,7 +906,7 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 		return err
 	}
 	client := &http.Client{
-		Timeout: 0,
+		Timeout:   0,
 		Transport: &http.Transport{Proxy: nil},
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -980,8 +980,8 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 			}
 			toolCallIndex++
 			if err := emit("tool.call", map[string]any{
-				"id": callID,
-				"name": name,
+				"id":        callID,
+				"name":      name,
 				"arguments": args,
 			}); err != nil {
 				return err

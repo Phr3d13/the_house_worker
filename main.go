@@ -25,13 +25,13 @@ import (
 const version = "0.3.0"
 
 type config struct {
-	Version int    `json:"version"`
-	HouseURL string `json:"house_url"`
-	NodeID string `json:"node_id"`
-	NodeToken string `json:"node_token"`
-	NodeName string `json:"node_name"`
-	PairedAt time.Time `json:"paired_at"`
-	HeartbeatSeconds int `json:"heartbeat_seconds"`
+	Version          int       `json:"version"`
+	HouseURL         string    `json:"house_url"`
+	NodeID           string    `json:"node_id"`
+	NodeToken        string    `json:"node_token"`
+	NodeName         string    `json:"node_name"`
+	PairedAt         time.Time `json:"paired_at"`
+	HeartbeatSeconds int       `json:"heartbeat_seconds"`
 }
 
 type capabilities struct {
@@ -49,8 +49,8 @@ type capabilities struct {
 }
 
 type memoryInfo struct {
-	Status string `json:"status"`
-	TotalBytes uint64 `json:"total_bytes,omitempty"`
+	Status         string `json:"status"`
+	TotalBytes     uint64 `json:"total_bytes,omitempty"`
 	AvailableBytes uint64 `json:"available_bytes,omitempty"`
 }
 
@@ -80,23 +80,23 @@ type computeInfo struct {
 }
 
 type enrollmentRequest struct {
-	EnrollmentKey string `json:"enrollment_key"`
-	Node enrollmentNode `json:"node"`
+	EnrollmentKey string         `json:"enrollment_key"`
+	Node          enrollmentNode `json:"node"`
 }
 
 type enrollmentNode struct {
-	Name string `json:"name"`
-	WorkerVersion string `json:"worker_version"`
-	Platform string `json:"platform"`
-	Architecture string `json:"architecture"`
-	Availability string `json:"availability"`
-	Capabilities capabilities `json:"capabilities"`
+	Name          string       `json:"name"`
+	WorkerVersion string       `json:"worker_version"`
+	Platform      string       `json:"platform"`
+	Architecture  string       `json:"architecture"`
+	Availability  string       `json:"availability"`
+	Capabilities  capabilities `json:"capabilities"`
 }
 
 type enrollmentResponse struct {
-	NodeID string `json:"node_id"`
-	NodeToken string `json:"node_token"`
-	HeartbeatSeconds int `json:"heartbeat_interval_seconds"`
+	NodeID           string `json:"node_id"`
+	NodeToken        string `json:"node_token"`
+	HeartbeatSeconds int    `json:"heartbeat_interval_seconds"`
 }
 
 type apiClient struct {
@@ -164,11 +164,17 @@ func pair(args []string) error {
 	house := fs.String("house", "", "House server URL")
 	name := fs.String("name", "", "display name for this node")
 	keyFile := fs.String("key-file", "", "read one-time enrollment key from a private file")
-	if err := fs.Parse(args); err != nil { return err }
-	if fs.NArg() != 0 { return errors.New("pair does not accept positional arguments") }
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("pair does not accept positional arguments")
+	}
 
 	store, err := configPath()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	if _, err := loadConfig(store); err == nil {
 		return errors.New("this worker is already paired; run 'house-worker status' or 'house-worker forget' first")
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -177,11 +183,15 @@ func pair(args []string) error {
 	reader := bufio.NewReader(os.Stdin)
 	if strings.TrimSpace(*house) == "" {
 		*house, err = prompt(reader, "House address (for example https://house.example.com:8000): ")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 	}
 	if strings.TrimSpace(*name) == "" {
 		*name, err = prompt(reader, "Name for this compute node: ")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 	}
 	*name = strings.TrimSpace(*name)
 	if *name == "" || len(*name) > 128 {
@@ -196,12 +206,16 @@ func pair(args []string) error {
 	} else {
 		key, err = readHiddenSecret(reader)
 	}
-	if err != nil { return fmt.Errorf("read enrollment key: %w", err) }
+	if err != nil {
+		return fmt.Errorf("read enrollment key: %w", err)
+	}
 	if strings.TrimSpace(key) == "" || len(key) > 4096 {
 		return errors.New("enrollment key must contain 1–4096 characters")
 	}
 	base, err := validateHouseURL(*house)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 
 	caps := collectCapabilities(nil)
 	api := newAPIClient(base, "")
@@ -314,13 +328,17 @@ func runWorker() error {
 
 func status() error {
 	path, err := configPath()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	cfg, err := loadConfig(path)
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Println("Not paired with a House server.")
 		return nil
 	}
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	fmt.Printf("Paired: yes\nHouse: %s\nNode: %s (%s)\nPaired at: %s\n",
 		cfg.HouseURL, cfg.NodeName, cfg.NodeID, cfg.PairedAt.Format(time.RFC3339))
 	fmt.Println("Paired but not connected. Run 'house-worker run' to start the House-managed runtime and provide inference compute.")
@@ -329,8 +347,12 @@ func status() error {
 
 func forget() error {
 	path, err := configPath()
-	if err != nil { return err }
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) { return err }
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	fmt.Println("Local worker credential removed. This does not revoke the node on House; revoke it in Model Space as well.")
 	return nil
 }
@@ -338,7 +360,9 @@ func forget() error {
 func prompt(r *bufio.Reader, label string) (string, error) {
 	fmt.Fprint(os.Stderr, label)
 	value, err := r.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) { return "", err }
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
 	return strings.TrimSpace(value), nil
 }
 
@@ -375,60 +399,92 @@ func readHiddenSecret(r *bufio.Reader) (string, error) {
 
 func readKeyFile(path string) (string, error) {
 	info, err := os.Lstat(path)
-	if err != nil { return "", err }
-	if !info.Mode().IsRegular() { return "", errors.New("key file must be a regular file, not a symlink or special file") }
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("key file must be a regular file, not a symlink or special file")
+	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		return "", errors.New("key file is accessible by group or other users; restrict it to the current user")
 	}
-	if info.Size() > 4096 { return "", errors.New("key file exceeds 4096 bytes") }
+	if info.Size() > 4096 {
+		return "", errors.New("key file exceeds 4096 bytes")
+	}
 	b, err := os.ReadFile(path)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	return strings.TrimSpace(string(b)), nil
 }
 
 func validateHouseURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil { return "", fmt.Errorf("invalid House URL: %w", err) }
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" { return "", errors.New("House URL cannot contain credentials, a query, or a fragment") }
-	if u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") { return "", errors.New("House URL must use https (http is allowed only for loopback development)") }
+	if err != nil {
+		return "", fmt.Errorf("invalid House URL: %w", err)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("House URL cannot contain credentials, a query, or a fragment")
+	}
+	if u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", errors.New("House URL must use https (http is allowed only for loopback development)")
+	}
 	if u.Scheme == "http" {
 		host := strings.Trim(u.Hostname(), "[]")
 		ip := net.ParseIP(host)
-		if host != "localhost" && (ip == nil || !ip.IsLoopback()) { return "", errors.New("plain HTTP is allowed only for localhost or a loopback IP; use HTTPS for remote House servers") }
+		if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return "", errors.New("plain HTTP is allowed only for localhost or a loopback IP; use HTTPS for remote House servers")
+		}
 	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func validBearer(s string) bool {
-	if len(s) < 24 || len(s) > 4096 { return false }
-	for _, r := range s { if r <= 32 || r >= 127 { return false } }
+	if len(s) < 24 || len(s) > 4096 {
+		return false
+	}
+	for _, r := range s {
+		if r <= 32 || r >= 127 {
+			return false
+		}
+	}
 	return true
 }
 
 func normalizeInterval(seconds int) int {
-	if seconds < 10 { return 30 }
-	if seconds > 300 { return 300 }
+	if seconds < 10 {
+		return 30
+	}
+	if seconds > 300 {
+		return 300
+	}
 	return seconds
 }
 
-type httpStatusError struct { StatusCode int; Body string }
-func (e *httpStatusError) Error() string { return fmt.Sprintf("House returned HTTP %d: %s", e.StatusCode, e.Body) }
+type httpStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("House returned HTTP %d: %s", e.StatusCode, e.Body)
+}
 
 func newAPIClient(base, token string) *apiClient {
 	transport := &http.Transport{Proxy: nil, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second}
 	checkRedirect := func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 	return &apiClient{
-		base: strings.TrimRight(base, "/"),
+		base:  strings.TrimRight(base, "/"),
 		token: token,
 		http: &http.Client{
-			Transport: transport,
-			Timeout: 15 * time.Second,
+			Transport:     transport,
+			Timeout:       15 * time.Second,
 			CheckRedirect: checkRedirect,
 		},
 		longHTTP: &http.Client{
-			Transport: transport,
-			Timeout: 0,
+			Transport:     transport,
+			Timeout:       0,
 			CheckRedirect: checkRedirect,
 		},
 	}
@@ -445,57 +501,103 @@ func (c *apiClient) do(ctx context.Context, method, path string, body any, out a
 func (c *apiClient) doWithClient(ctx context.Context, method, path string, body any, out any, client *http.Client) error {
 	var reader io.Reader
 	if body != nil {
-		b, err := json.Marshal(body); if err != nil { return err }
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
 		reader = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Accept", "application/json")
-	if body != nil { req.Header.Set("Content-Type", "application/json") }
-	if c.token != "" { req.Header.Set("Authorization", "Bearer "+c.token) }
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	resp, err := client.Do(req)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		s := strings.TrimSpace(string(data))
-		if len(s) > 240 { s = s[:240] }
+		if len(s) > 240 {
+			s = s[:240]
+		}
 		return &httpStatusError{StatusCode: resp.StatusCode, Body: s}
 	}
 	if out != nil && len(data) > 0 {
-		if err := json.Unmarshal(data, out); err != nil { return fmt.Errorf("decode House response: %w", err) }
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("decode House response: %w", err)
+		}
 	}
 	return nil
 }
 
 func configPath() (string, error) {
-	if override := os.Getenv("HOUSE_WORKER_CONFIG_DIR"); override != "" { return filepath.Join(override, "config.json"), nil }
+	if override := os.Getenv("HOUSE_WORKER_CONFIG_DIR"); override != "" {
+		return filepath.Join(override, "config.json"), nil
+	}
 	root, err := os.UserConfigDir()
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	return filepath.Join(root, "house-worker", "config.json"), nil
 }
 
 func loadConfig(path string) (config, error) {
 	var cfg config
 	b, err := os.ReadFile(path)
-	if err != nil { return cfg, err }
-	if len(b) > 64*1024 { return cfg, errors.New("worker config is unexpectedly large") }
-	if err := json.Unmarshal(b, &cfg); err != nil { return cfg, err }
-	if cfg.Version != 1 || cfg.NodeID == "" || !validBearer(cfg.NodeToken) { return cfg, errors.New("worker config is invalid; run 'house-worker forget' and pair again") }
-	if _, err := validateHouseURL(cfg.HouseURL); err != nil { return cfg, fmt.Errorf("worker config House URL: %w", err) }
+	if err != nil {
+		return cfg, err
+	}
+	if len(b) > 64*1024 {
+		return cfg, errors.New("worker config is unexpectedly large")
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return cfg, err
+	}
+	if cfg.Version != 1 || cfg.NodeID == "" || !validBearer(cfg.NodeToken) {
+		return cfg, errors.New("worker config is invalid; run 'house-worker forget' and pair again")
+	}
+	if _, err := validateHouseURL(cfg.HouseURL); err != nil {
+		return cfg, fmt.Errorf("worker config House URL: %w", err)
+	}
 	return cfg, nil
 }
 
 func saveConfig(path string, cfg config) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil { return err }
-	if runtime.GOOS != "windows" { if err := os.Chmod(dir, 0700); err != nil { return err } }
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0700); err != nil {
+			return err
+		}
+	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0600); err != nil { return err }
-	if runtime.GOOS != "windows" { if err := os.Chmod(tmp, 0600); err != nil { _ = os.Remove(tmp); return err } }
+	if err := os.WriteFile(tmp, append(b, '\n'), 0600); err != nil {
+		return err
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(tmp, 0600); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+	}
 	return os.Rename(tmp, path)
 }
 
@@ -508,10 +610,10 @@ func collectCapabilities(runtimeEngine *houseRuntime) capabilities {
 	c.GPU = collectGPU()
 	c.Compute = collectComputeBackends(c.GPU)
 	c.Runtimes.House = houseRuntimeInfo{
-		Status: "unavailable",
-		Engine: "house-ollama",
+		Status:          "unavailable",
+		Engine:          "house-ollama",
 		InstalledModels: []houseModel{},
-		LoadedModels: []houseLoadedModel{},
+		LoadedModels:    []houseLoadedModel{},
 	}
 	if runtimeEngine != nil {
 		if info, err := runtimeEngine.info(context.Background()); err == nil {
@@ -525,35 +627,50 @@ func collectCapabilities(runtimeEngine *houseRuntime) capabilities {
 func collectMemory() memoryInfo {
 	switch runtime.GOOS {
 	case "linux":
-		data, err := os.ReadFile("/proc/meminfo"); if err != nil { break }
+		data, err := os.ReadFile("/proc/meminfo")
+		if err != nil {
+			break
+		}
 		values := map[string]uint64{}
 		for _, line := range strings.Split(string(data), "\n") {
-			f := strings.Fields(line); if len(f) >= 2 {
-				if n, e := strconv.ParseUint(f[1], 10, 64); e == nil { values[strings.TrimSuffix(f[0], ":")] = n*1024 }
+			f := strings.Fields(line)
+			if len(f) >= 2 {
+				if n, e := strconv.ParseUint(f[1], 10, 64); e == nil {
+					values[strings.TrimSuffix(f[0], ":")] = n * 1024
+				}
 			}
 		}
 		if values["MemTotal"] > 0 {
 			avail := values["MemAvailable"]
-			return memoryInfo{Status:"available", TotalBytes:values["MemTotal"], AvailableBytes:avail}
+			return memoryInfo{Status: "available", TotalBytes: values["MemTotal"], AvailableBytes: avail}
 		}
 	case "darwin":
-		total, err := commandNumber("sysctl", "-n", "hw.memsize"); if err != nil { break }
-		return memoryInfo{Status:"available", TotalBytes:total}
+		total, err := commandNumber("sysctl", "-n", "hw.memsize")
+		if err != nil {
+			break
+		}
+		return memoryInfo{Status: "available", TotalBytes: total}
 	case "windows":
 		script := "[Console]::Write(('{0}|{1}' -f (Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize,(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory))"
 		out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
 		if err == nil {
 			p := strings.Split(strings.TrimSpace(string(out)), "|")
 			if len(p) == 2 {
-				total, e1 := strconv.ParseUint(p[0],10,64); free, e2 := strconv.ParseUint(p[1],10,64)
-				if e1 == nil && e2 == nil && total > 0 { return memoryInfo{Status:"available",TotalBytes:total*1024,AvailableBytes:free*1024} }
+				total, e1 := strconv.ParseUint(p[0], 10, 64)
+				free, e2 := strconv.ParseUint(p[1], 10, 64)
+				if e1 == nil && e2 == nil && total > 0 {
+					return memoryInfo{Status: "available", TotalBytes: total * 1024, AvailableBytes: free * 1024}
+				}
 			}
 		}
 	}
-	return memoryInfo{Status:"unknown"}
+	return memoryInfo{Status: "unknown"}
 }
 
 func commandNumber(name string, args ...string) (uint64, error) {
-	out, err := exec.Command(name,args...).Output(); if err != nil { return 0, err }
-	return strconv.ParseUint(strings.TrimSpace(string(out)),10,64)
+	out, err := exec.Command(name, args...).Output()
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
 }

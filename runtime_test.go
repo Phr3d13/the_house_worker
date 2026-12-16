@@ -39,13 +39,13 @@ func TestBuildOllamaChatPayloadMatchesHouseAdapterMapping(t *testing.T) {
 			{"type": "function", "function": map[string]any{"name": "house_datetime"}},
 		},
 		Options: map[string]any{
-			"temperature": 0.2,
-			"top_p": 0.9,
+			"temperature":       0.2,
+			"top_p":             0.9,
 			"max_output_tokens": 128,
-			"stop": []any{"END"},
-			"keep_alive": "5m",
+			"stop":              []any{"END"},
+			"keep_alive":        "5m",
 		},
-		Thinking: &thinking,
+		Thinking:       &thinking,
 		ResponseFormat: map[string]any{"type": "json"},
 	}
 	request.Model.ModelID = "qwen3:4b"
@@ -140,7 +140,6 @@ func TestInspectModelCapabilitiesUsesAndCachesHouseRuntimeMetadata(t *testing.T)
 		t.Fatalf("metadata endpoint calls = %d, want 1", got)
 	}
 }
-
 
 func validRuntimeManifestForTest() runtimeManifest {
 	return runtimeManifest{

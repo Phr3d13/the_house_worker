@@ -19,7 +19,7 @@ type houseWorkerCommand struct {
 	RequestID                string            `json:"request_id"`
 	ProtocolVersion          int               `json:"protocol_version"`
 	NodeID                   string            `json:"node_id"`
-	HeartbeatIntervalSeconds int              `json:"heartbeat_interval_seconds"`
+	HeartbeatIntervalSeconds int               `json:"heartbeat_interval_seconds"`
 	Request                  *inferenceRequest `json:"request"`
 }
 

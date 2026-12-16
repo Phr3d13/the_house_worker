@@ -157,7 +157,7 @@ func collectLinuxGPUDevices() []gpuDevice {
 			Name: name, Vendor: vendor,
 			VendorID: strings.TrimPrefix(strings.ToLower(vendorID), "0x"),
 			DeviceID: strings.TrimPrefix(strings.ToLower(deviceID), "0x"),
-			Driver: driver,
+			Driver:   driver,
 		}
 		if value := readHardwareText(filepath.Join(deviceDir, "mem_info_vram_total")); value != "" {
 			device.MemoryTotalBytes, _ = strconv.ParseUint(strings.TrimSpace(value), 10, 64)
@@ -185,10 +185,10 @@ func collectWindowsGPUDevices() []gpuDevice {
 		return nil
 	}
 	var rows []struct {
-		Name         string `json:"Name"`
-		PNPDeviceID  string `json:"PNPDeviceID"`
+		Name          string `json:"Name"`
+		PNPDeviceID   string `json:"PNPDeviceID"`
 		DriverVersion string `json:"DriverVersion"`
-		AdapterRAM   uint64 `json:"AdapterRAM"`
+		AdapterRAM    uint64 `json:"AdapterRAM"`
 	}
 	if err := json.Unmarshal(output, &rows); err != nil {
 		var row struct {
@@ -212,7 +212,7 @@ func collectWindowsGPUDevices() []gpuDevice {
 		}
 		device := gpuDevice{
 			Name: strings.TrimSpace(row.Name), Vendor: vendor, VendorID: vendorID,
-			DriverVersion: strings.TrimSpace(row.DriverVersion),
+			DriverVersion:    strings.TrimSpace(row.DriverVersion),
 			MemoryTotalBytes: row.AdapterRAM,
 		}
 		devices = mergeGPUDevice(devices, device)
