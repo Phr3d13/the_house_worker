@@ -145,6 +145,7 @@ func validRuntimeManifestForTest() runtimeManifest {
 		ProtocolVersion: 2,
 		RuntimeID:       "house-ollama-linux-amd64-test-a1b2c3d4",
 		Engine:          "house-ollama",
+		Backend:         "cpu",
 		Platform:        runtime.GOOS,
 		Architecture:    runtime.GOARCH,
 		Entrypoint:      "ollama",
@@ -191,6 +192,12 @@ func TestValidateRuntimeManifestRejectsUnsafeOrIncompatibleData(t *testing.T) {
 			name: "wrong architecture",
 			mutate: func(manifest *runtimeManifest) {
 				manifest.Architecture = "another-arch"
+			},
+		},
+		{
+			name: "unsupported backend",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Backend = "unknown-accelerator"
 			},
 		},
 		{
