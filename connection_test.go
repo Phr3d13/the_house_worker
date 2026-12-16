@@ -76,6 +76,10 @@ func TestRunWorkerConnectionPerformsV2Handshake(t *testing.T) {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
+		if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
+			handlerErrors <- fmt.Errorf("enable full-duplex House test response: %w", err)
+			return
+		}
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			handlerErrors <- errors.New("test House server does not support streaming")
