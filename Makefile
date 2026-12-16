@@ -1,4 +1,7 @@
-.PHONY: check test race build release clean
+.PHONY: format check test race build release clean
+
+format:
+	gofmt -w main.go main_test.go
 
 check:
 	bash scripts/check.sh

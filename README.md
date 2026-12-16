@@ -9,6 +9,7 @@ House Worker is an optional native companion that lets an explicitly enrolled ma
 **No GitHub Actions, hosted runners, or online build service is required.** Go 1.23 or newer is the only build dependency; the worker has no third-party Go dependencies. The checked-in local scripts are the supported build and release path:
 
 ```sh
+make format      # apply gofmt to the Go sources on first checkout or after edits
 make check       # gofmt validation, unit tests, and go vet
 make race        # optional Go race detector (requires local CGO toolchain)
 make build       # cross-compile all six supported targets into dist/
