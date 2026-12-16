@@ -52,7 +52,9 @@ Remote House addresses require HTTPS. Plain HTTP is allowed only for localhost a
 ./house-worker forget
 ```
 
-`models` lists the models currently installed in House and available to this enrolled worker. `install --model NAME` transfers one exact model into the worker's private model cache. It verifies every content-addressed blob with SHA-256, retains incomplete `.partial` files, and resumes from the last received byte when the same command is run again. The model manifest is installed atomically only after every required blob is verified. No House owner API key is used; transfer requests use the worker's node-scoped credential.\n\n`run` provisions the House-managed inference runtime into the worker's user cache when necessary, starts it on loopback, establishes the outbound Model Space connection, and waits for House jobs. It may remain running while `install` is used from a second terminal; the model store is shared and Ollama discovers the model after the manifest is installed. Stop with Ctrl+C.
+`models` lists the models currently installed in House and available to this enrolled worker. `install --model NAME` transfers one exact model into the worker's private model cache. It verifies every content-addressed blob with SHA-256, retains incomplete `.partial` files, and resumes from the last received byte when the same command is run again. The model manifest is installed atomically only after every required blob is verified. No House owner API key is used; transfer requests use the worker's node-scoped credential.
+
+`run` provisions the House-managed inference runtime into the worker's user cache when necessary, starts it on loopback, establishes the outbound Model Space connection, and waits for House jobs. It may remain running while `install` is used from a second terminal; the model store is shared and Ollama discovers the model after the manifest is installed. Stop with Ctrl+C.
 
 The worker reconnects after transient connection loss using bounded backoff. HTTP 401, 403, or 404 from the worker connection is treated as an unavailable or revoked node and stops the worker.
 
