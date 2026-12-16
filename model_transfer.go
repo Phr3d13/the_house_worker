@@ -27,64 +27,8 @@ const (
 )
 
 var (
-	modelTransferDigestPattern = regexp.MustCompile(`^sha256:([0-9a-f]{64})package main
-
-import (
-	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
-	"regexp"
-	"runtime"
-	"strconv"
-	"strings"
-)
-
-const (
-	maxModelTransferManifestBytes = 512 * 1024
-	maxModelTransferBlobBytes     = int64(256 * 1024 * 1024 * 1024)
-	maxModelTransferTotalBytes    = int64(512 * 1024 * 1024 * 1024)
-	maxModelTransferBlobs         = 512
-)
-
-)
-	modelTransferIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}package main
-
-import (
-	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
-	"regexp"
-	"runtime"
-	"strconv"
-	"strings"
-)
-
-const (
-	maxModelTransferManifestBytes = 512 * 1024
-	maxModelTransferBlobBytes     = int64(256 * 1024 * 1024 * 1024)
-	maxModelTransferTotalBytes    = int64(512 * 1024 * 1024 * 1024)
-	maxModelTransferBlobs         = 512
-)
-
-)
+	modelTransferDigestPattern = regexp.MustCompile("^sha256:([0-9a-f]{64})$")
+	modelTransferIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 )
 
 type modelTransferBlob struct {
