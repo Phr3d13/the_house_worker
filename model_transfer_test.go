@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -30,7 +31,7 @@ func transferFixture(t *testing.T, name string, blob []byte) (modelTransferPlan,
 	plan := modelTransferPlan{
 		Success:               true,
 		Model:                 name,
-		ManifestPath:          "manifests-v2/ollama.com/library/" + name + "/latest",
+		ManifestPath:          "manifests-v2/ollama.com/library/qwen3/4b",
 		ManifestSHA256:        hex.EncodeToString(manifestHash[:]),
 		ManifestSizeBytes:     int64(len(manifest)),
 		ManifestContentBase64: base64.StdEncoding.EncodeToString(manifest),
