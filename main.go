@@ -386,7 +386,7 @@ func (c *apiClient) doWithClient(ctx context.Context, method, path string, body 
 	req.Header.Set("Accept", "application/json")
 	if body != nil { req.Header.Set("Content-Type", "application/json") }
 	if c.token != "" { req.Header.Set("Authorization", "Bearer "+c.token) }
-	resp, err := c.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil { return err }
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
