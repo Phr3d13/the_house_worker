@@ -42,6 +42,8 @@ type runtimeManifest struct {
 	ProtocolVersion int                `json:"protocol_version"`
 	RuntimeID       string             `json:"runtime_id"`
 	Engine          string             `json:"engine"`
+	Backend         string             `json:"backend,omitempty"`
+	RuntimeVersion  string             `json:"runtime_version,omitempty"`
 	Platform        string             `json:"platform"`
 	Architecture    string             `json:"architecture"`
 	Entrypoint      string             `json:"entrypoint"`
@@ -218,6 +220,13 @@ func validateRuntimeManifest(manifest runtimeManifest, goos, goarch string) erro
 			"House runtime targets %s/%s, but this worker is %s/%s",
 			manifest.Platform, manifest.Architecture, goos, goarch,
 		)
+	}
+	if manifest.Backend != "" {
+		switch manifest.Backend {
+		case "cpu", "cuda", "rocm", "vulkan", "metal":
+		default:
+			return fmt.Errorf("House runtime manifest contains unsupported backend %q", manifest.Backend)
+		}
 	}
 	if manifest.RuntimeID == "" || manifest.RuntimeID == "." ||
 		manifest.RuntimeID == ".." || len(manifest.RuntimeID) > 192 {
