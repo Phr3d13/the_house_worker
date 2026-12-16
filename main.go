@@ -228,6 +228,54 @@ func pair(args []string) error {
 	return nil
 }
 
+func listWorkerHouseModels() error {
+	api, err := pairedWorkerAPI()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	models, err := listHouseModels(ctx, api)
+	if err != nil {
+		return fmt.Errorf("list House-managed models: %w", err)
+	}
+	if len(models) == 0 {
+		fmt.Println("House has no installed models available for transfer.")
+		return nil
+	}
+	fmt.Println("Models installed in House and available to this worker:")
+	for _, model := range models {
+		size := "size unknown"
+		if model.SizeBytes > 0 {
+			size = formatTransferBytes(int64(model.SizeBytes))
+		}
+		fmt.Printf("  %-32s %s\n", model.Name, size)
+	}
+	return nil
+}
+
+func installWorkerHouseModelCommand(args []string) error {
+	fs := flag.NewFlagSet("install", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	model := fs.String("model", "", "exact installed House model name to transfer")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("install does not accept positional arguments; use --model MODEL")
+	}
+	if strings.TrimSpace(*model) == "" {
+		return errors.New("install requires --model MODEL")
+	}
+	api, err := pairedWorkerAPI()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return installHouseModel(ctx, api, *model, os.Stdout)
+}
+
 func runWorker() error {
 	path, err := configPath()
 	if err != nil {
