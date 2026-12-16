@@ -55,7 +55,6 @@ func TestHouseWorkerCommandDecodesInferenceJobEnvelope(t *testing.T) {
 	}
 }
 
-
 func TestRunWorkerConnectionPerformsV2Handshake(t *testing.T) {
 	const nodeID = "worker-node"
 	const nodeToken = "01234567890123456789012345678901"
