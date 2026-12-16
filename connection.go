@@ -15,9 +15,12 @@ import (
 )
 
 type houseWorkerCommand struct {
-	Type      string            `json:"type"`
-	RequestID string            `json:"request_id"`
-	Request   *inferenceRequest `json:"request"`
+	Type                    string            `json:"type"`
+	RequestID               string            `json:"request_id"`
+	ProtocolVersion         int               `json:"protocol_version"`
+	NodeID                  string            `json:"node_id"`
+	HeartbeatIntervalSeconds int              `json:"heartbeat_interval_seconds"`
+	Request                 *inferenceRequest `json:"request"`
 }
 
 type workerActiveJob struct {
@@ -125,6 +128,8 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 
 	var activeMu sync.Mutex
 	var active *workerActiveJob
+	connected := false
+	handshakeComplete := false
 
 	heartbeat := func() error {
 		caps := collectCapabilities(runtimeEngine)
@@ -252,12 +257,25 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 			return fmt.Errorf("decode House worker command: %w", err)
 		}
 		switch message.Type {
-		case "connected", "hello_ack":
+		case "connected":
+			if connected || message.ProtocolVersion != 2 || message.NodeID != cfg.NodeID {
+				return errors.New("House sent an invalid Model Space connection acknowledgement")
+			}
+			connected = true
+		case "hello_ack":
+			if !connected || handshakeComplete ||
+				message.ProtocolVersion != 2 || message.NodeID != cfg.NodeID {
+				return errors.New("House sent an invalid Model Space hello acknowledgement")
+			}
+			handshakeComplete = true
 		case "ping":
 			if err := writeMessage(map[string]any{"type": "pong"}); err != nil {
 				return err
 			}
 		case "job":
+			if !handshakeComplete {
+				return errors.New("House sent an inference job before completing the worker handshake")
+			}
 			if message.Request == nil {
 				return errors.New("House sent an empty inference job")
 			}
