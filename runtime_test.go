@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -133,5 +135,108 @@ func TestInspectModelCapabilitiesUsesAndCachesHouseRuntimeMetadata(t *testing.T)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("metadata endpoint calls = %d, want 1", got)
+	}
+}
+
+
+func validRuntimeManifestForTest() runtimeManifest {
+	return runtimeManifest{
+		Success:         true,
+		ProtocolVersion: 2,
+		RuntimeID:       "house-ollama-linux-amd64-test-a1b2c3d4",
+		Engine:          "house-ollama",
+		Platform:        runtime.GOOS,
+		Architecture:    runtime.GOARCH,
+		Entrypoint:      "ollama",
+		Files: []runtimeFile{{
+			Path:       "ollama",
+			SizeBytes:  1,
+			SHA256:     strings.Repeat("a", 64),
+			Executable: true,
+		}},
+	}
+}
+
+func TestValidateRuntimeManifestAcceptsHouseV2Manifest(t *testing.T) {
+	manifest := validRuntimeManifestForTest()
+	if err := validateRuntimeManifest(manifest, runtime.GOOS, runtime.GOARCH); err != nil {
+		t.Fatalf("valid runtime manifest rejected: %v", err)
+	}
+}
+
+func TestValidateRuntimeManifestRejectsUnsafeOrIncompatibleData(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*runtimeManifest)
+	}{
+		{
+			name: "unsupported protocol",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.ProtocolVersion = 1
+			},
+		},
+		{
+			name: "failed manifest",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Success = false
+			},
+		},
+		{
+			name: "wrong platform",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Platform = "another-os"
+			},
+		},
+		{
+			name: "wrong architecture",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Architecture = "another-arch"
+			},
+		},
+		{
+			name: "unsafe runtime ID",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.RuntimeID = "../outside"
+			},
+		},
+		{
+			name: "unsafe file path",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Files[0].Path = "../outside"
+			},
+		},
+		{
+			name: "malformed digest",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Files[0].SHA256 = "not-a-digest"
+			},
+		},
+		{
+			name: "duplicate file",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Files = append(manifest.Files, manifest.Files[0])
+			},
+		},
+		{
+			name: "entrypoint is not executable",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Files[0].Executable = false
+			},
+		},
+		{
+			name: "oversized file",
+			mutate: func(manifest *runtimeManifest) {
+				manifest.Files[0].SizeBytes = 8*1024*1024*1024 + 1
+			},
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			manifest := validRuntimeManifestForTest()
+			testCase.mutate(&manifest)
+			if err := validateRuntimeManifest(manifest, runtime.GOOS, runtime.GOARCH); err == nil {
+				t.Fatal("invalid runtime manifest was accepted")
+			}
+		})
 	}
 }
