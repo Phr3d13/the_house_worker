@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,3 +91,118 @@ func TestConfigRoundTripAndPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestModelSpaceHTTPContract(t *testing.T) {
+	t.Run("enrollment uses top-level credential fields", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				t.Errorf("method = %s, want POST", r.Method)
+			}
+			if r.URL.Path != "/api/v1/model-space/enroll" {
+				t.Errorf("path = %s, want /api/v1/model-space/enroll", r.URL.Path)
+			}
+			if got := r.Header.Get("Content-Type"); got != "application/json" {
+				t.Errorf("Content-Type = %q, want application/json", got)
+			}
+			var request enrollmentRequest
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode enrollment request: %v", err)
+			} else {
+				if request.EnrollmentKey != "one-time-enrollment-key" {
+					t.Errorf("enrollment key = %q", request.EnrollmentKey)
+				}
+				if request.Node.Name != "test-worker" || request.Node.Platform != "linux" {
+					t.Errorf("unexpected worker identity: %#v", request.Node)
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(enrollmentResponse{
+				NodeID: "node-123",
+				NodeToken: "01234567890123456789012345678901",
+				HeartbeatSeconds: 30,
+			})
+		}))
+		defer server.Close()
+
+		api := newAPIClient(server.URL, "")
+		var response enrollmentResponse
+		err := api.do(context.Background(), http.MethodPost, "/api/v1/model-space/enroll", enrollmentRequest{
+			EnrollmentKey: "one-time-enrollment-key",
+			Node: enrollmentNodeForTest(),
+		}, &response)
+		if err != nil {
+			t.Fatalf("enrollment request failed: %v", err)
+		}
+		if response.NodeID != "node-123" || response.NodeToken != "01234567890123456789012345678901" || response.HeartbeatSeconds != 30 {
+			t.Fatalf("unexpected top-level enrollment response: %#v", response)
+		}
+	})
+
+	t.Run("heartbeat sends node bearer token and decodes top-level status", func(t *testing.T) {
+		const token = "abcdefghijklmnopqrstuvwxyz0123456789"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				t.Errorf("method = %s, want POST", r.Method)
+			}
+			if r.URL.Path != "/api/v1/model-space/nodes/node-123/heartbeat" {
+				t.Errorf("path = %s", r.URL.Path)
+			}
+			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+				t.Errorf("Authorization = %q", got)
+			}
+			var request heartbeatRequest
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode heartbeat request: %v", err)
+			} else if request.WorkerVersion == "" || request.Availability != "available" {
+				t.Errorf("unexpected heartbeat request: %#v", request)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(heartbeatResponse{
+				Enabled: boolPointerForTest(true),
+				HeartbeatSeconds: 30,
+			})
+		}))
+		defer server.Close()
+
+		api := newAPIClient(server.URL, token)
+		var response heartbeatResponse
+		err := api.do(context.Background(), http.MethodPost, "/api/v1/model-space/nodes/node-123/heartbeat", heartbeatRequest{
+			WorkerVersion: version,
+			ObservedAt: time.Now().UTC(),
+			Availability: "available",
+			ActiveJobs: 0,
+			Capabilities: capabilitiesForTest(),
+		}, &response)
+		if err != nil {
+			t.Fatalf("heartbeat request failed: %v", err)
+		}
+		if response.Enabled == nil || !*response.Enabled || response.HeartbeatSeconds != 30 {
+			t.Fatalf("unexpected top-level heartbeat response: %#v", response)
+		}
+	})
+}
+
+func enrollmentNodeForTest() enrollmentNode {
+	var caps capabilities
+	caps.CPU.LogicalProcessors = 4
+	caps.Memory = memoryInfo{Status: "unknown"}
+	caps.GPU = gpuInfo{Status: "unknown", Source: "nvidia-smi", Devices: []gpuDevice{}}
+	caps.Runtimes.Ollama = ollamaInfo{Status: "unavailable", Endpoint: ollamaURL, InstalledModels: []ollamaModel{}, LoadedModels: []ollamaLoadedModel{}}
+	return enrollmentNode{
+		Name: "test-worker",
+		WorkerVersion: version,
+		Platform: "linux",
+		Architecture: "amd64",
+		Availability: "available",
+		Capabilities: caps,
+	}
+}
+
+func capabilitiesForTest() capabilities {
+	return enrollmentNodeForTest().Capabilities
+}
+
+func boolPointerForTest(value bool) *bool {
+	return &value
+}
+
