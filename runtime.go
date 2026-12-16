@@ -78,10 +78,11 @@ type houseRuntime struct {
 	baseURL    string
 	version    string
 
-	mu     sync.Mutex
-	cmd    *exec.Cmd
-	cancel context.CancelFunc
-	done   chan error
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	cancel  context.CancelFunc
+	done    chan struct{}
+	exitErr error
 }
 
 type inferenceRequest struct {
@@ -424,13 +425,20 @@ func (rt *houseRuntime) start(ctx context.Context) error {
 		return fmt.Errorf("start House inference runtime: %w", err)
 	}
 
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	go func() {
+		err := cmd.Wait()
+		rt.mu.Lock()
+		rt.exitErr = err
+		close(done)
+		rt.mu.Unlock()
+	}()
 
 	rt.mu.Lock()
 	rt.cmd = cmd
 	rt.cancel = cancel
 	rt.done = done
+	rt.exitErr = nil
 	rt.mu.Unlock()
 
 	if err := rt.waitReady(ctx); err != nil {
@@ -451,7 +459,10 @@ func (rt *houseRuntime) waitReady(ctx context.Context) error {
 	deadline := time.Now().Add(45 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
-		case err := <-rt.done:
+		case <-rt.done:
+			rt.mu.Lock()
+			err := rt.exitErr
+			rt.mu.Unlock()
 			if err == nil {
 				return errors.New("House inference runtime exited before becoming healthy")
 			}
@@ -510,13 +521,8 @@ func (rt *houseRuntime) stop() error {
 	}
 	if done != nil {
 		select {
-		case err := <-done:
-			if err != nil {
-				var exitErr *exec.ExitError
-				if !errors.As(err, &exitErr) {
-					return err
-				}
-			}
+		case <-done:
+			return nil
 		case <-time.After(5 * time.Second):
 			return errors.New("House inference runtime did not stop within 5 seconds")
 		}
