@@ -14,6 +14,12 @@ import (
 	"time"
 )
 
+type houseWorkerCommand struct {
+	Type      string            `json:"type"`
+	RequestID string            `json:"request_id"`
+	Request   *inferenceRequest `json:"request"`
+}
+
 type workerActiveJob struct {
 	request         inferenceRequest
 	cancel          context.CancelFunc
@@ -240,11 +246,7 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
-		var message struct {
-			Type      string        `json:"type"`
-			RequestID string        `json:"request_id"`
-			Job       *inferenceRequest `json:"request"`
-		}
+		var message houseWorkerCommand
 		if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
 			_ = pipeWriter.CloseWithError(err)
 			return fmt.Errorf("decode House worker command: %w", err)
@@ -256,10 +258,10 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 				return err
 			}
 		case "job":
-			if message.Job == nil {
+			if message.Request == nil {
 				return errors.New("House sent an empty inference job")
 			}
-			startJob(inferenceJob{Request: *message.Job})
+			startJob(inferenceJob{Request: *message.Request})
 		case "cancel":
 			cancelJob(message.RequestID)
 		case "disabled":
