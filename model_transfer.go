@@ -124,7 +124,7 @@ func installHouseModel(ctx context.Context, api *apiClient, modelName string, ou
 		return err
 	}
 
-	if _, err := checkExistingModelManifest(modelsDir, plan.ManifestPath, plan.ManifestSHA256, modelName); err != nil {
+	if _, err := checkExistingModelManifest(modelsDir, plan.ManifestPath); err != nil {
 		return err
 	}
 
@@ -441,7 +441,7 @@ func safeWorkerStorePath(modelsDir, relativePath string, createParents bool) (st
 	return filepath.Join(realParent, filepath.Base(candidate)), nil
 }
 
-func checkExistingModelManifest(modelsDir, relativePath, digest, modelName string) (bool, error) {
+func checkExistingModelManifest(modelsDir, relativePath string) (bool, error) {
 	path, err := safeWorkerStorePath(modelsDir, relativePath, true)
 	if err != nil {
 		return false, fmt.Errorf("prepare worker model manifest path: %w", err)
@@ -455,14 +455,6 @@ func checkExistingModelManifest(modelsDir, relativePath, digest, modelName strin
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return false, errors.New("existing worker model manifest path is not a regular file")
-	}
-	existing, err := os.ReadFile(path)
-	if err != nil {
-		return false, fmt.Errorf("read existing worker model manifest: %w", err)
-	}
-	sum := sha256.Sum256(existing)
-	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
-		return false, fmt.Errorf("worker already has a different manifest for %s; refusing to overwrite it", modelName)
 	}
 	return true, nil
 }
@@ -479,12 +471,23 @@ func installModelManifest(modelsDir, relativePath string, content []byte, digest
 	if err != nil {
 		return fmt.Errorf("prepare worker model manifest directory: %w", err)
 	}
-	exists, err := checkExistingModelManifest(modelsDir, relativePath, digest, "selected model")
+	exists, err := checkExistingModelManifest(modelsDir, relativePath)
 	if err != nil {
 		return err
 	}
 	if exists {
-		return nil
+		existingPath, pathErr := safeWorkerStorePath(modelsDir, relativePath, false)
+		if pathErr != nil {
+			return pathErr
+		}
+		existing, readErr := os.ReadFile(existingPath)
+		if readErr != nil {
+			return fmt.Errorf("read existing worker model manifest: %w", readErr)
+		}
+		existingSum := sha256.Sum256(existing)
+		if strings.EqualFold(hex.EncodeToString(existingSum[:]), digest) {
+			return nil
+		}
 	}
 
 	directory := filepath.Dir(finalPath)
