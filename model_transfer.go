@@ -124,7 +124,7 @@ func installHouseModel(ctx context.Context, api *apiClient, modelName string, ou
 		return err
 	}
 
-	if err := checkExistingModelManifest(modelsDir, plan.ManifestPath, plan.ManifestSHA256, modelName); err != nil {
+	if _, err := checkExistingModelManifest(modelsDir, plan.ManifestPath, plan.ManifestSHA256, modelName); err != nil {
 		return err
 	}
 
@@ -441,30 +441,30 @@ func safeWorkerStorePath(modelsDir, relativePath string, createParents bool) (st
 	return filepath.Join(realParent, filepath.Base(candidate)), nil
 }
 
-func checkExistingModelManifest(modelsDir, relativePath, digest, modelName string) error {
+func checkExistingModelManifest(modelsDir, relativePath, digest, modelName string) (bool, error) {
 	path, err := safeWorkerStorePath(modelsDir, relativePath, true)
 	if err != nil {
-		return fmt.Errorf("prepare worker model manifest path: %w", err)
+		return false, fmt.Errorf("prepare worker model manifest path: %w", err)
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("inspect existing worker model manifest: %w", err)
+		return false, fmt.Errorf("inspect existing worker model manifest: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("existing worker model manifest path is not a regular file")
+		return false, errors.New("existing worker model manifest path is not a regular file")
 	}
 	existing, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("read existing worker model manifest: %w", err)
+		return false, fmt.Errorf("read existing worker model manifest: %w", err)
 	}
 	sum := sha256.Sum256(existing)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
-		return fmt.Errorf("worker already has a different manifest for %s; refusing to overwrite it", modelName)
+		return false, fmt.Errorf("worker already has a different manifest for %s; refusing to overwrite it", modelName)
 	}
-	return nil
+	return true, nil
 }
 
 func installModelManifest(modelsDir, relativePath string, content []byte, digest string) error {
@@ -479,8 +479,12 @@ func installModelManifest(modelsDir, relativePath string, content []byte, digest
 	if err != nil {
 		return fmt.Errorf("prepare worker model manifest directory: %w", err)
 	}
-	if err := checkExistingModelManifest(modelsDir, relativePath, digest, "selected model"); err != nil {
+	exists, err := checkExistingModelManifest(modelsDir, relativePath, digest, "selected model")
+	if err != nil {
 		return err
+	}
+	if exists {
+		return nil
 	}
 
 	directory := filepath.Dir(finalPath)
