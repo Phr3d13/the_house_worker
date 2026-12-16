@@ -724,7 +724,7 @@ func (rt *houseRuntime) info(ctx context.Context) (houseRuntimeInfo, error) {
 	return info, nil
 }
 
-func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emit func(string, map[string]any) error) error {
+func buildOllamaChatPayload(request inferenceRequest) ([]byte, error) {
 	messages := make([]map[string]any, 0, len(request.Messages))
 	for _, message := range request.Messages {
 		converted := map[string]any{
@@ -798,8 +798,11 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 	if len(options) > 0 {
 		body["options"] = options
 	}
+	return json.Marshal(body)
+}
 
-	encoded, err := json.Marshal(body)
+func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emit func(string, map[string]any) error) error {
+	encoded, err := buildOllamaChatPayload(request)
 	if err != nil {
 		return err
 	}
