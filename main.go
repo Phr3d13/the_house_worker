@@ -205,7 +205,7 @@ func pair(args []string) error {
 		return fmt.Errorf("House accepted pairing but local credential storage failed; revoke this node in House before retrying: %w", err)
 	}
 	fmt.Printf("Paired with House as %q (node %s).\n", cfg.NodeName, cfg.NodeID)
-	fmt.Printf("Credential saved in your user config directory. Run 'house-worker run' to report resources.\n")
+	fmt.Printf("Credential saved in your user config directory. Run 'house-worker run' to connect and provide inference compute.\n")
 	return nil
 }
 
@@ -256,7 +256,7 @@ func status() error {
 	if err != nil { return err }
 	fmt.Printf("Paired: yes\nHouse: %s\nNode: %s (%s)\nPaired at: %s\n",
 		cfg.HouseURL, cfg.NodeName, cfg.NodeID, cfg.PairedAt.Format(time.RFC3339))
-	fmt.Println("Status is local only; use 'house-worker run' to send a heartbeat.")
+	fmt.Println("Paired but not connected. Run 'house-worker run' to start the House-managed runtime and provide inference compute.")
 	return nil
 }
 
