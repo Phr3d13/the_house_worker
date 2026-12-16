@@ -137,11 +137,22 @@ func TestRunWorkerConnectionPerformsV2Handshake(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	connected := make(chan struct{}, 1)
 	err := runWorkerConnectionWithCapabilities(ctx, api, cfg, nil, func(*houseRuntime) capabilities {
 		return capabilities{}
+	}, func() {
+		connected <- struct{}{}
 	})
 	if err == nil || !strings.Contains(err.Error(), "House closed the worker connection") {
 		t.Fatalf("runWorkerConnection error = %v, want House stream closure", err)
+	}
+
+	select {
+	case <-connected:
+		// The reconnect loop uses this handshake boundary to measure whether
+		// a recovered connection survived at least one heartbeat interval.
+	default:
+		t.Fatal("worker did not report its completed handshake")
 	}
 
 	select {
@@ -159,6 +170,24 @@ func TestRunWorkerConnectionPerformsV2Handshake(t *testing.T) {
 		}
 	default:
 		t.Fatal("House did not receive the worker hello message")
+	}
+}
+
+func TestWorkerReconnectBackoffResetsOnlyAfterStableConnection(t *testing.T) {
+	connectedAt := time.Date(2026, time.December, 16, 10, 0, 0, 0, time.UTC)
+	heartbeat := 30 * time.Second
+
+	if shouldResetWorkerReconnectBackoff(time.Time{}, connectedAt.Add(time.Hour), heartbeat) {
+		t.Fatal("backoff reset without an established connection")
+	}
+	if shouldResetWorkerReconnectBackoff(connectedAt, connectedAt.Add(heartbeat-time.Millisecond), heartbeat) {
+		t.Fatal("backoff reset before one heartbeat interval")
+	}
+	if !shouldResetWorkerReconnectBackoff(connectedAt, connectedAt.Add(heartbeat), heartbeat) {
+		t.Fatal("backoff did not reset after one heartbeat interval")
+	}
+	if shouldResetWorkerReconnectBackoff(connectedAt, connectedAt.Add(time.Hour), 0) {
+		t.Fatal("backoff reset with a disabled heartbeat interval")
 	}
 }
 
