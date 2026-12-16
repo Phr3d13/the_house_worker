@@ -134,7 +134,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  house-worker version")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Pairing uses a one-time Model Space enrollment key, never a House owner key.")
-	fmt.Fprintln(w, "This release reports resources and heartbeats; it does not execute remote jobs.")
+	fmt.Fprintln(w, "The worker brings a House-managed inference runtime; no separate Ollama installation is required.")
+	fmt.Fprintln(w, "It maintains a persistent outbound connection and executes only House-supplied inference jobs.")
 }
 
 func pair(args []string) error {
@@ -209,56 +210,38 @@ func pair(args []string) error {
 
 func runWorker() error {
 	path, err := configPath()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	cfg, err := loadConfig(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) { return errors.New("not paired with a House server; run 'house-worker pair' first") }
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.New("not paired with a House server; run 'house-worker pair' first")
+		}
 		return fmt.Errorf("load worker configuration: %w", err)
 	}
+
 	api := newAPIClient(cfg.HouseURL, cfg.NodeToken)
+	api.nodeID = cfg.NodeID
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	fmt.Printf("Worker %q connected to House. Press Ctrl+C to stop.\n", cfg.NodeName)
-	return heartbeatLoop(ctx, api, cfg)
-}
 
-func heartbeatLoop(ctx context.Context, api *apiClient, cfg config) error {
-	backoff := 5 * time.Second
-	interval := time.Duration(normalizeInterval(cfg.HeartbeatSeconds)) * time.Second
-	for {
-		req := heartbeatRequest{WorkerVersion: version, ObservedAt: time.Now().UTC(),
-			Availability: "available", ActiveJobs: 0, Capabilities: collectCapabilities()}
-		var response heartbeatResponse
-		err := api.do(ctx, http.MethodPost, "/api/v1/model-space/nodes/"+url.PathEscape(cfg.NodeID)+"/heartbeat", req, &response)
-		if err == nil {
-			backoff = 5 * time.Second
-			if response.Enabled != nil && !*response.Enabled {
-				fmt.Println("House disabled this node; stopping resource reporting.")
-				return nil
-			}
-			if response.HeartbeatSeconds != 0 {
-				interval = time.Duration(normalizeInterval(response.HeartbeatSeconds)) * time.Second
-			}
-			fmt.Printf("Heartbeat accepted · %s · next in %s\n", time.Now().Format(time.RFC3339), interval)
-		} else {
-			var statusErr *httpStatusError
-			if errors.As(err, &statusErr) && (statusErr.StatusCode == 401 || statusErr.StatusCode == 403 || statusErr.StatusCode == 404) {
-				return fmt.Errorf("House rejected this node credential or node is unavailable (HTTP %d); stopping. Re-pair only after checking Model Space", statusErr.StatusCode)
-			}
-			fmt.Fprintf(os.Stderr, "Heartbeat failed: %v · retrying in %s\n", err, backoff)
-			interval = backoff
-			backoff *= 2
-			if backoff > 60*time.Second { backoff = 60 * time.Second }
-		}
-		timer := time.NewTimer(interval)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() { <-timer.C }
-			fmt.Println("Worker stopped.")
-			return nil
-		case <-timer.C:
-		}
+	fmt.Printf("Worker %q starting its House-managed runtime.\n", cfg.NodeName)
+	runtimeEngine, err := ensureHouseRuntime(ctx, api)
+	if err != nil {
+		return fmt.Errorf("provision House inference runtime: %w", err)
 	}
+	if err := runtimeEngine.start(ctx); err != nil {
+		return fmt.Errorf("start House inference runtime: %w", err)
+	}
+	defer func() {
+		if err := runtimeEngine.stop(); err != nil {
+			fmt.Fprintln(os.Stderr, "house-worker: runtime shutdown:", err)
+		}
+	}()
+
+	fmt.Printf("Worker %q connected to House. Press Ctrl+C to stop.\n", cfg.NodeName)
+	return workerConnectionLoop(ctx, api, cfg, runtimeEngine)
 }
 
 func status() error {
