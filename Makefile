@@ -1,7 +1,7 @@
 .PHONY: format check test race build release clean
 
 format:
-	gofmt -w main.go main_test.go
+	find . -type f -name '*.go' -not -path './vendor/*' -print0 | xargs -0 gofmt -w
 
 check:
 	bash scripts/check.sh
