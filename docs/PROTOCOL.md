@@ -28,13 +28,14 @@ Request:
     "architecture": "amd64",
     "availability": "available",
     "capabilities": {
-      "cpu": { "logical_processors": 16 },
+      "cpu": { "logical_processors": 16, "architecture": "amd64", "model": "Example CPU" },
       "memory": {
         "status": "available",
         "total_bytes": 137000000000,
         "available_bytes": 113000000000
       },
-      "gpu": { "status": "unknown", "source": "nvidia-smi", "devices": [] },
+      "gpu": { "status": "available", "source": "native-hardware-probes", "devices": [{ "name": "NVIDIA GPU", "vendor": "nvidia", "vendor_id": "10de", "driver_version": "550.90", "backends": ["cuda", "vulkan"] }] },
+      "compute": { "available_backends": ["cpu", "cuda", "vulkan"] },
       "runtimes": {
         "house": {
           "status": "unavailable",
@@ -78,6 +79,9 @@ The response contains the exact House-managed runtime identity and a list of fil
   "protocol_version": 2,
   "runtime_id": "house-ollama-managed-0123456789abcdef",
   "engine": "house-ollama",
+  "backend": "cuda",
+  "runtime_version": "0.40.22",
+  "selection_reason": "Selected the highest-ranked compatible backend reported by the worker.",
   "platform": "linux",
   "architecture": "amd64",
   "entrypoint": "ollama",
@@ -100,7 +104,7 @@ The response contains the exact House-managed runtime identity and a list of fil
 
 The worker rejects a manifest whose protocol version, runtime identity, platform, architecture, entrypoint, file paths, file sizes, or SHA-256 digests fail validation.
 
-House uses Go platform names for workers (`linux`, `windows`, `darwin`) and normalizes its own Windows `win32` name to `windows`. House serves its bundled runtime for a matching host platform/architecture. Other worker targets require an owner-staged bundle under `<dataDir>/model-space/runtimes/<platform>-<architecture>`, or the configured `HOUSE_MODEL_SPACE_RUNTIME_ROOT`. Windows bundles use `ollama.exe`; Linux and macOS bundles use `ollama`. See the [House Model Space deployment guide](https://github.com/Phr3d13/the_house/blob/main/docs/MODEL_SPACE.md).
+House uses Go platform names for workers (`linux`, `windows`, `darwin`) and normalizes its own Windows `win32` name to `windows`. House ranks the worker's reported backend capabilities and selects the best backend for which a package is available. It prefers CUDA, ROCm, Metal, Vulkan, then CPU. House can use its host runtime when the target OS/architecture matches and that runtime contains the selected backend. Otherwise, stage packages under `<dataDir>/model-space/runtimes/<platform>-<architecture>/<backend>`, or the configured `HOUSE_MODEL_SPACE_RUNTIME_ROOT`. Backend directory names are `cpu`, `cuda`, `rocm`, `vulkan`, and `metal`. Windows bundles use `ollama.exe`; Linux and macOS bundles use `ollama`. A legacy flat target directory is supported when unambiguous, but new packages should use backend-specific directories. See the [House Model Space deployment guide](https://github.com/Phr3d13/the_house/blob/main/docs/MODEL_SPACE.md).
 
 ## Runtime files
 
@@ -274,7 +278,7 @@ Disabling or revoking a node closes its active persistent connection. Re-enablin
 
 - CPU is logical processor count, not a compute quota.
 - Memory and GPU values are observations, not reservations or guarantees.
-- NVIDIA telemetry is read from `nvidia-smi`; other GPU vendors may remain unknown.
+- GPU inventory uses platform-native discovery and best-effort probes such as `nvidia-smi`, `vulkaninfo`, and `rocminfo`; unsupported vendors or missing utilities may leave acceleration backends unknown.
 - Runtime model inventory comes from the worker's House-managed runtime.
 - Worker runtime files are private user-space assets. They are not installed as system packages.
 - House capabilities and tools remain House-owned. Tool definitions can cross the connection as part of an inference request; tool execution never moves into the worker.
