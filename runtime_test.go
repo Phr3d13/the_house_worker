@@ -95,6 +95,48 @@ func TestBuildOllamaChatPayloadMatchesHouseAdapterMapping(t *testing.T) {
 	}
 }
 
+func TestWaitReadyAcceptsHealthyRuntimeWithoutVersionMetadata(t *testing.T) {
+	for _, testCase := range []struct {
+		name          string
+		response      string
+		wantVersion   string
+	}{
+		{name: "empty version", response: `{"version":""}`},
+		{name: "version present", response: `{"version":"0.6.0-house"}`, wantVersion: "0.6.0-house"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/version" {
+					http.NotFound(w, r)
+					return
+				}
+				requests.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, testCase.response)
+			}))
+			defer server.Close()
+
+			runtime := &houseRuntime{
+				baseURL: server.URL,
+				done:    make(chan struct{}),
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+
+			if err := runtime.waitReady(ctx); err != nil {
+				t.Fatalf("healthy runtime was rejected: %v", err)
+			}
+			if runtime.version != testCase.wantVersion {
+				t.Fatalf("runtime version = %q, want %q", runtime.version, testCase.wantVersion)
+			}
+			if got := requests.Load(); got != 1 {
+				t.Fatalf("readiness requests = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestInspectModelCapabilitiesUsesAndCachesHouseRuntimeMetadata(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

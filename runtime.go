@@ -586,8 +586,10 @@ func (rt *houseRuntime) waitReady(ctx context.Context) error {
 				}
 				decodeErr := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&payload)
 				_ = response.Body.Close()
-				if response.StatusCode >= 200 && response.StatusCode < 300 &&
-					decodeErr == nil && payload.Version != "" {
+				// Version is diagnostic metadata, not a readiness requirement. A valid
+				// API response proves the local server is responding even when the
+				// build did not embed a version string.
+				if response.StatusCode >= 200 && response.StatusCode < 300 && decodeErr == nil {
 					rt.version = payload.Version
 					return nil
 				}
