@@ -1,6 +1,6 @@
-# House Model Space worker protocol (v1 draft)
+# House Model Space worker protocol (v1)
 
-This repository implements the worker side of the first Model Space pairing and heartbeat slice. Matching House server endpoints are a separate integration change. Until those endpoints exist, pairing against a stock House server will return an HTTP error (normally 404).
+This repository implements the worker side of the first Model Space pairing and heartbeat slice. House server builds containing the Model Space registry and owner controls implement the matching endpoints. Older House builds without those routes will return an HTTP error (normally 404).
 
 ## Security boundary
 
@@ -56,7 +56,7 @@ Success response:
 }
 ```
 
-House must atomically consume the enrollment key, validate expiry and owner scope, create the node record, and issue an independently revocable high-entropy credential. Store a hash of the node credential server-side where practical. Never log enrollment keys or node credentials.
+House atomically consumes the enrollment key, checks its expiry and single-use state, creates the node record, and issues an independently revocable high-entropy credential. The House registry stores only a hash of the enrollment key and node credential. Never log enrollment keys or node credentials.
 
 ## Heartbeat
 
@@ -93,8 +93,12 @@ Response:
 - `enabled: false` tells the worker to stop reporting.
 - HTTP 401, 403, or 404 is treated as a rejected/revoked/unavailable node; the worker stops instead of retrying forever.
 - Other failures use bounded retry from 5 to 60 seconds.
-- House updates last-seen time and the latest observation only after authenticating the node token and validating the payload.
+- House updates last-seen time and the latest observation only after authenticating the node token and validating the payload. The current registry caps capability observations at 64 KiB and treats heartbeat presence as online for three heartbeat intervals.
 - CPU/RAM/VRAM values are observations, not reservations or guarantees.
+
+## Owner controls
+
+The House owner WebUI creates enrollment keys with a configurable lifetime from 1 to 60 minutes. Keys are single-use and their raw value is shown only once. Owners can review enrolled workers and recent key status, pause or resume a worker, revoke a worker credential, and revoke unused keys. A revoked worker must pair again using a new key.
 
 ## Capability semantics
 

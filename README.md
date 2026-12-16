@@ -2,7 +2,7 @@
 
 House Worker is an optional native companion that lets an explicitly enrolled machine contribute hardware and local-runtime information to House Model Space. It is separate from the House chat client and runs as an ordinary user process.
 
-**Current scope: v0.1 pairing and resource-heartbeat foundation.** House-side Model Space enrollment and heartbeat endpoints must be installed before pairing can succeed. The worker does not execute remote inference jobs in this release.
+**Current scope: v0.1 pairing and resource-heartbeat foundation.** Pairing is supported by House builds that include the Model Space enrollment and heartbeat API. The worker does not execute remote inference jobs in this release.
 
 ## Build, test, and release locally
 
@@ -23,7 +23,7 @@ The executable is a normal user-space binary. It does not require root, system p
 
 ## Pair with House
 
-Once the House server exposes the Model Space API:
+On a House server with the Model Space API and owner WebUI controls:
 
 ```sh
 ./house-worker pair
@@ -65,4 +65,4 @@ Set `HOUSE_WORKER_CONFIG_DIR` to override the config directory for portable depl
 
 ## Protocol and integration status
 
-See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the v1 enrollment and heartbeat contract. The next step is implementing the matching owner-controlled node registry, one-time enrollment-key issuance, revocation, and heartbeat endpoints in `the_house`, followed by Model Space UI allocation controls.
+See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the enrollment and heartbeat contract. House now provides owner-controlled one-time enrollment-key issuance, a persistent worker registry, node-scoped credentials, heartbeats, and pause/revoke controls. Resource allocation and remote inference dispatch are not implemented yet.

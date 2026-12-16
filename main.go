@@ -224,7 +224,7 @@ func pair(args []string) error {
 			Architecture: runtime.GOARCH, Availability: "available", Capabilities: caps,
 		},
 	}, &enrolled); err != nil {
-		return fmt.Errorf("pair with House: %w (the matching Model Space enrollment API must be installed on the House server)", err)
+		return fmt.Errorf("pair with House: %w", err)
 	}
 	if enrolled.NodeID == "" || !validBearer(enrolled.NodeToken) {
 		return errors.New("House returned an invalid node identity or credential")
