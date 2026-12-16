@@ -27,7 +27,7 @@ if [[ -z "$go_files" ]]; then
   exit 1
 fi
 
-format_diff="$(printf '%s\\n' "$go_files" | xargs gofmt -d)"
+format_diff="$(printf '%s\n' "$go_files" | xargs gofmt -d)"
 if [[ -n "$format_diff" ]]; then
   printf '%s\n' "$format_diff" >&2
   echo "Go source is not gofmt-clean. Run: make format" >&2
