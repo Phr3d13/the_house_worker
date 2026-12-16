@@ -97,9 +97,9 @@ func TestBuildOllamaChatPayloadMatchesHouseAdapterMapping(t *testing.T) {
 
 func TestWaitReadyAcceptsHealthyRuntimeWithoutVersionMetadata(t *testing.T) {
 	for _, testCase := range []struct {
-		name          string
-		response      string
-		wantVersion   string
+		name        string
+		response    string
+		wantVersion string
 	}{
 		{name: "empty version", response: `{"version":""}`},
 		{name: "version present", response: `{"version":"0.6.0-house"}`, wantVersion: "0.6.0-house"},
