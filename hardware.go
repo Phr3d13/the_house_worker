@@ -335,10 +335,6 @@ func mergeGPUDevice(devices []gpuDevice, incoming gpuDevice) []gpuDevice {
 			return devices
 		}
 	}
-	incoming.Backends = appendUnique(incoming.Backends, "")
-	if len(incoming.Backends) > 0 && incoming.Backends[len(incoming.Backends)-1] == "" {
-		incoming.Backends = incoming.Backends[:len(incoming.Backends)-1]
-	}
 	devices = append(devices, incoming)
 	return devices
 }
@@ -388,4 +384,35 @@ func collectComputeBackends(gpu gpuInfo) computeInfo {
 	}
 	sortStrings(backends)
 	return computeInfo{AvailableBackends: backends}
+}
+
+func collectCPUModel() string {
+	switch runtime.GOOS {
+	case "linux":
+		data, err := os.ReadFile("/proc/cpuinfo")
+		if err == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				key, value, ok := strings.Cut(line, ":")
+				if ok && (strings.TrimSpace(key) == "model name" || strings.TrimSpace(key) == "Hardware") {
+					if model := strings.TrimSpace(value); model != "" {
+						return model
+					}
+				}
+			}
+		}
+	case "windows":
+		output, err := hardwareCommand("powershell", "-NoProfile", "-NonInteractive", "-Command",
+			"(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name)")
+		if err == nil {
+			return strings.TrimSpace(string(output))
+		}
+	case "darwin":
+		for _, key := range []string{"machdep.cpu.brand_string", "machdep.cpu.brand"} {
+			output, err := hardwareCommand("sysctl", "-n", key)
+			if err == nil && strings.TrimSpace(string(output)) != "" {
+				return strings.TrimSpace(string(output))
+			}
+		}
+	}
+	return ""
 }
