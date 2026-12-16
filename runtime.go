@@ -74,6 +74,7 @@ type houseLoadedModel struct {
 type houseRuntimeInfo struct {
 	Status          string             `json:"status"`
 	Engine          string             `json:"engine,omitempty"`
+	Backend         string             `json:"backend,omitempty"`
 	Version         string             `json:"version,omitempty"`
 	InstalledModels []houseModel       `json:"installed_models"`
 	LoadedModels    []houseLoadedModel `json:"loaded_models"`
