@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 type config struct {
 	Version int    `json:"version"`
@@ -127,6 +127,10 @@ func run(args []string) error {
 		return pair(args[1:])
 	case "status":
 		return status()
+	case "models":
+		return listWorkerHouseModels()
+	case "install":
+		return installWorkerHouseModelCommand(args[1:])
 	case "forget":
 		return forget()
 	case "run":
@@ -143,12 +147,15 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  house-worker pair [--house URL] [--name NAME] [--key-file PATH]")
 	fmt.Fprintln(w, "  house-worker run")
 	fmt.Fprintln(w, "  house-worker status")
+	fmt.Fprintln(w, "  house-worker models")
+	fmt.Fprintln(w, "  house-worker install --model MODEL")
 	fmt.Fprintln(w, "  house-worker forget")
 	fmt.Fprintln(w, "  house-worker version")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Pairing uses a one-time Model Space enrollment key, never a House owner key.")
 	fmt.Fprintln(w, "The worker brings a House-managed inference runtime; no separate Ollama installation is required.")
 	fmt.Fprintln(w, "It maintains a persistent outbound connection and executes only House-supplied inference jobs.")
+	fmt.Fprintln(w, "Use 'house-worker models' to list House models and 'house-worker install --model MODEL' to transfer one with SHA-256 verification and resume support.")
 }
 
 func pair(args []string) error {
