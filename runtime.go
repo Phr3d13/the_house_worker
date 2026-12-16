@@ -673,9 +673,12 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 	}
 	options := map[string]any{}
 	for key, value := range request.Options {
-		if key == "max_output_tokens" {
+		switch key {
+		case "max_output_tokens":
 			options["num_predict"] = value
-		} else {
+		case "keep_alive":
+			body["keep_alive"] = value
+		case "temperature", "top_p", "stop":
 			options[key] = value
 		}
 	}
@@ -700,6 +703,7 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Accept", "application/x-ndjson")
+	started := time.Now()
 	response, err := client.Do(httpRequest)
 	if err != nil {
 		return err
@@ -715,8 +719,8 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64*1024), 2*1024*1024)
-	started := time.Now()
 	firstContent := time.Time{}
+	toolCallIndex := 0
 	for scanner.Scan() {
 		var chunk ollamaStreamChunk
 		if err := json.Unmarshal(scanner.Bytes(), &chunk); err != nil {
@@ -738,23 +742,29 @@ func (rt *houseRuntime) infer(ctx context.Context, request inferenceRequest, emi
 				return err
 			}
 		}
-		for index, call := range chunk.Message.ToolCalls {
+		for _, call := range chunk.Message.ToolCalls {
+			name := strings.TrimSpace(call.Function.Name)
+			if name == "" {
+				return errors.New("House runtime returned a tool call without a function name")
+			}
 			args := map[string]any{}
-			if len(call.Function.Arguments) > 0 && string(call.Function.Arguments) != "null" {
-				if err := json.Unmarshal(call.Function.Arguments, &args); err != nil {
-					var rawString string
-					if json.Unmarshal(call.Function.Arguments, &rawString) == nil {
-						_ = json.Unmarshal([]byte(rawString), &args)
-					}
+			rawArguments := bytes.TrimSpace(call.Function.Arguments)
+			if len(rawArguments) > 0 && string(rawArguments) != "null" {
+				if err := json.Unmarshal(rawArguments, &args); err != nil {
+					return fmt.Errorf("decode tool arguments for %s: %w", name, err)
+				}
+				if args == nil {
+					args = map[string]any{}
 				}
 			}
 			callID := call.ID
 			if callID == "" {
-				callID = fmt.Sprintf("worker-%s-%d", request.RequestID, index)
+				callID = fmt.Sprintf("worker-%s-%d", request.RequestID, toolCallIndex)
 			}
+			toolCallIndex++
 			if err := emit("tool.call", map[string]any{
 				"id": callID,
-				"name": call.Function.Name,
+				"name": name,
 				"arguments": args,
 			}); err != nil {
 				return err
