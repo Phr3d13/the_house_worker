@@ -243,7 +243,7 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 		var message struct {
 			Type      string        `json:"type"`
 			RequestID string        `json:"request_id"`
-			Job       *inferenceJob `json:"request"`
+			Job       *inferenceRequest `json:"request"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
 			_ = pipeWriter.CloseWithError(err)
@@ -259,7 +259,7 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 			if message.Job == nil {
 				return errors.New("House sent an empty inference job")
 			}
-			startJob(*message.Job)
+			startJob(inferenceJob{Request: *message.Job})
 		case "cancel":
 			cancelJob(message.RequestID)
 		case "disabled":
