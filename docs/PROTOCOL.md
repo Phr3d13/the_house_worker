@@ -112,7 +112,7 @@ House uses Go platform names for workers (`linux`, `windows`, `darwin`) and norm
 
 The request is authenticated with the node credential. House serves only paths already present in the runtime manifest. The worker downloads each file to a private temporary file, verifies the exact byte count and SHA-256 digest, then renames it into the immutable runtime cache.
 
-Symlinks are not followed for runtime manifest generation or file serving.
+For runtime bundles, House materializes in-bundle file symlinks as ordinary manifest files after resolving them inside the bundle root. Directory symlinks and links escaping the bundle are excluded.
 
 ## Persistent connection
 
@@ -243,7 +243,30 @@ The provider ID `model-space` distinguishes worker-hosted models from the House 
 
 House only dispatches a job to a worker that currently advertises the requested model in its House-managed runtime inventory. The worker never decides which resident should use a model.
 
-Model weights are **not transferred by the v2 connection yet**. The worker currently needs the requested model to already exist in its own House-managed model cache.
+Model weights are transferred separately from the persistent v2 inference stream through node-authenticated HTTP endpoints. The persistent connection remains reserved for heartbeats, job dispatch, inference events, and cancellation.
+
+The enrolled worker may list House-installed models:
+
+`GET /api/v1/model-space/nodes/{node_id}/models/transfer/catalog`
+
+It may request a transfer plan for one exact installed model:
+
+`GET /api/v1/model-space/nodes/{node_id}/models/transfer/manifest?model={model-name}`
+
+The plan contains the named Ollama manifest, its SHA-256 digest, and the unique content-addressed blobs referenced by that model. The worker downloads each blob through:
+
+`GET /api/v1/model-space/nodes/{node_id}/models/transfer/blob?digest=sha256:{hex}`
+
+Blob downloads support a single open-ended `Range: bytes={offset}-` request for resumption. The worker verifies the expected byte count and SHA-256 digest before atomically installing each blob. Interrupted downloads remain as private `.partial` files and can be resumed by repeating the same install command. The model's named manifest is installed only after all its referenced blobs pass verification, so an incomplete model is never advertised to House.
+
+The worker CLI exposes:
+
+```sh
+house-worker models
+house-worker install --model qwen3:4b
+```
+
+Only the selected model and its referenced blobs are transferred; the House model store is not mirrored wholesale. A worker advertises a model only after its completed manifest is visible in the worker's private model cache.
 
 ## Cancellation semantics
 
@@ -283,4 +306,4 @@ Disabling or revoking a node closes its active persistent connection. Re-enablin
 - Worker runtime files are private user-space assets. They are not installed as system packages.
 - House capabilities and tools remain House-owned. Tool definitions can cross the connection as part of an inference request; tool execution never moves into the worker.
 
-Resource reservation and model-weight synchronization remain future protocol capabilities.
+Resource reservation and distributed single-model inference remain future capabilities.
