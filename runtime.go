@@ -562,7 +562,9 @@ func (rt *houseRuntime) inspectModelCapabilities(
 	if err != nil {
 		return []string{}, err.Error()
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, rt.baseURL+"/api/show", bytes.NewReader(body))
+	inspectionCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	request, err := http.NewRequestWithContext(inspectionCtx, http.MethodPost, rt.baseURL+"/api/show", bytes.NewReader(body))
 	if err != nil {
 		return []string{}, err.Error()
 	}
@@ -688,8 +690,8 @@ func (rt *houseRuntime) info(ctx context.Context) (houseRuntimeInfo, error) {
 		}
 	}
 	installed := tags.Models
-	if len(installed) > 100 {
-		installed = installed[:100]
+	if len(installed) > 64 {
+		installed = installed[:64]
 	}
 	info.InstalledModels = make([]houseModel, len(installed))
 	for offset := 0; offset < len(installed); offset += 4 {
