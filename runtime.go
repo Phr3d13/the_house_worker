@@ -425,6 +425,39 @@ func setEnv(env []string, key, value string) []string {
 	return append(result, prefix+value)
 }
 
+func runtimeLibraryDirectories(rootDir string) []string {
+	roots := []string{
+		filepath.Join(rootDir, "build", "lib", "ollama"),
+		filepath.Join(rootDir, "lib", "ollama"),
+	}
+	directories := make([]string, 0, 8)
+	seen := make(map[string]struct{})
+	add := func(path string) {
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return
+		}
+		if _, exists := seen[path]; exists {
+			return
+		}
+		seen[path] = struct{}{}
+		directories = append(directories, path)
+	}
+	for _, root := range roots {
+		add(root)
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				add(filepath.Join(root, entry.Name()))
+			}
+		}
+	}
+	return directories
+}
+
 func appendRuntimePath(env []string, key string, directories []string) []string {
 	previous := ""
 	prefix := key + "="
@@ -479,12 +512,7 @@ func (rt *houseRuntime) start(ctx context.Context) error {
 		env = setEnv(env, "OLLAMA_KV_CACHE_TYPE", rt.manifest.Environment.KVCacheType)
 	}
 
-	libraryDirs := []string{
-		filepath.Join(rt.rootDir, "build", "lib", "ollama"),
-		filepath.Join(rt.rootDir, "build", "lib", "ollama", "cuda_v13"),
-		filepath.Join(rt.rootDir, "lib", "ollama"),
-		filepath.Join(rt.rootDir, "lib", "ollama", "cuda_v13"),
-	}
+	libraryDirs := runtimeLibraryDirectories(rt.rootDir)
 	switch runtime.GOOS {
 	case "windows":
 		env = appendRuntimePath(env, "PATH", libraryDirs)
