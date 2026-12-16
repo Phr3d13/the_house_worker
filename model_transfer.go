@@ -120,14 +120,8 @@ func installHouseModel(ctx context.Context, api *apiClient, modelName string, ou
 		return err
 	}
 
-	manifestPath := filepath.Join(modelsDir, filepath.FromSlash(plan.ManifestPath))
-	if existing, readErr := os.ReadFile(manifestPath); readErr == nil {
-		sum := sha256.Sum256(existing)
-		if hex.EncodeToString(sum[:]) != plan.ManifestSHA256 {
-			return fmt.Errorf("worker already has a different manifest for %s; refusing to overwrite it", modelName)
-		}
-	} else if !errors.Is(readErr, os.ErrNotExist) {
-		return fmt.Errorf("inspect existing worker model manifest: %w", readErr)
+	if err := checkExistingModelManifest(modelsDir, plan.ManifestPath, plan.ManifestSHA256, modelName); err != nil {
+		return err
 	}
 
 	fmt.Fprintf(output, "Preparing %s · %s across %d content-addressed blob(s).\n",
@@ -255,11 +249,11 @@ func downloadModelBlob(
 	onProgress func(int64),
 ) error {
 	hexDigest := strings.TrimPrefix(strings.ToLower(blob.Digest), "sha256:")
-	blobDir := filepath.Join(modelsDir, "blobs")
-	if err := os.MkdirAll(blobDir, 0700); err != nil {
-		return fmt.Errorf("create worker blob directory: %w", err)
+	relativeBlobPath := filepath.Join("blobs", "sha256-"+hexDigest)
+	finalPath, err := safeWorkerStorePath(modelsDir, relativeBlobPath, true)
+	if err != nil {
+		return fmt.Errorf("prepare worker blob directory: %w", err)
 	}
-	finalPath := filepath.Join(blobDir, "sha256-"+hexDigest)
 	partPath := finalPath + ".partial"
 
 	if present, err := verifyModelBlob(finalPath, blob); err != nil {
@@ -323,8 +317,8 @@ func downloadModelBlob(
 		if response.StatusCode != http.StatusPartialContent {
 			return fmt.Errorf("House did not honor the resume range (HTTP %d)", response.StatusCode)
 		}
-		expectedPrefix := "bytes " + strconv.FormatInt(offset, 10) + "-"
-		if !strings.HasPrefix(response.Header.Get("Content-Range"), expectedPrefix) {
+		expectedRange := fmt.Sprintf("bytes %d-%d/%d", offset, blob.SizeBytes-1, blob.SizeBytes)
+		if response.Header.Get("Content-Range") != expectedRange {
 			return errors.New("House returned a mismatched model blob range")
 		}
 	} else if response.StatusCode != http.StatusOK {
@@ -360,10 +354,16 @@ func downloadModelBlob(
 				_ = file.Close()
 				return errors.New("House sent more model blob data than declared")
 			}
-			if _, writeErr := file.Write(buffer[:n]); writeErr != nil {
+			writtenToFile, writeErr := file.Write(buffer[:n])
+			if writeErr != nil {
 				_ = file.Sync()
 				_ = file.Close()
 				return fmt.Errorf("write partial model blob: %w", writeErr)
+			}
+			if writtenToFile != n {
+				_ = file.Sync()
+				_ = file.Close()
+				return io.ErrShortWrite
 			}
 			onProgress(written)
 		}
@@ -407,6 +407,58 @@ func transferHTTPError(response *http.Response) error {
 		response.StatusCode, strings.TrimSpace(string(data)))
 }
 
+func safeWorkerStorePath(modelsDir, relativePath string, createParents bool) (string, error) {
+	if err := validateRuntimeRelativePath(filepath.ToSlash(relativePath)); err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(modelsDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve worker model store: %w", err)
+	}
+	candidate := filepath.Join(root, filepath.FromSlash(relativePath))
+	parent := filepath.Dir(candidate)
+	if createParents {
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			return "", err
+		}
+	}
+	realParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, realParent)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", errors.New("worker model store path escapes its root")
+	}
+	return filepath.Join(realParent, filepath.Base(candidate)), nil
+}
+
+func checkExistingModelManifest(modelsDir, relativePath, digest, modelName string) error {
+	path, err := safeWorkerStorePath(modelsDir, relativePath, true)
+	if err != nil {
+		return fmt.Errorf("prepare worker model manifest path: %w", err)
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect existing worker model manifest: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("existing worker model manifest path is not a regular file")
+	}
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read existing worker model manifest: %w", err)
+	}
+	sum := sha256.Sum256(existing)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
+		return fmt.Errorf("worker already has a different manifest for %s; refusing to overwrite it", modelName)
+	}
+	return nil
+}
+
 func installModelManifest(modelsDir, relativePath string, content []byte, digest string) error {
 	if !safeWorkerManifestPath(relativePath) {
 		return errors.New("refusing to install an unsafe House model manifest path")
@@ -415,21 +467,15 @@ func installModelManifest(modelsDir, relativePath string, content []byte, digest
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
 		return errors.New("refusing to install a model manifest with a mismatched digest")
 	}
-	finalPath := filepath.Join(modelsDir, filepath.FromSlash(relativePath))
-	if existing, err := os.ReadFile(finalPath); err == nil {
-		existingSum := sha256.Sum256(existing)
-		if hex.EncodeToString(existingSum[:]) == digest {
-			return nil
-		}
-		return errors.New("worker already has a different manifest at the selected model name; refusing to overwrite it")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect existing model manifest: %w", err)
+	finalPath, err := safeWorkerStorePath(modelsDir, relativePath, true)
+	if err != nil {
+		return fmt.Errorf("prepare worker model manifest directory: %w", err)
+	}
+	if err := checkExistingModelManifest(modelsDir, relativePath, digest, "selected model"); err != nil {
+		return err
 	}
 
 	directory := filepath.Dir(finalPath)
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return fmt.Errorf("create worker model manifest directory: %w", err)
-	}
 	temporary, err := os.CreateTemp(directory, ".house-model-manifest-*")
 	if err != nil {
 		return fmt.Errorf("create temporary model manifest: %w", err)
