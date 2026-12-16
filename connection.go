@@ -15,12 +15,12 @@ import (
 )
 
 type houseWorkerCommand struct {
-	Type                    string            `json:"type"`
-	RequestID               string            `json:"request_id"`
-	ProtocolVersion         int               `json:"protocol_version"`
-	NodeID                  string            `json:"node_id"`
+	Type                     string            `json:"type"`
+	RequestID                string            `json:"request_id"`
+	ProtocolVersion          int               `json:"protocol_version"`
+	NodeID                   string            `json:"node_id"`
 	HeartbeatIntervalSeconds int              `json:"heartbeat_interval_seconds"`
-	Request                 *inferenceRequest `json:"request"`
+	Request                  *inferenceRequest `json:"request"`
 }
 
 type workerActiveJob struct {
@@ -143,23 +143,23 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 			availability = "busy"
 		}
 		return writeMessage(map[string]any{
-			"type":            "heartbeat",
+			"type":             "heartbeat",
 			"protocol_version": 2,
-			"worker_version":  version,
-			"availability":    availability,
-			"active_jobs":     activeJobs,
-			"capabilities":    caps,
+			"worker_version":   version,
+			"availability":     availability,
+			"active_jobs":      activeJobs,
+			"capabilities":     caps,
 		})
 	}
 
 	helloCaps := collectCapabilities(runtimeEngine)
 	if err := writeMessage(map[string]any{
-		"type":            "hello",
+		"type":             "hello",
 		"protocol_version": 2,
-		"worker_version":  version,
-		"availability":    "available",
-		"active_jobs":     0,
-		"capabilities":    helloCaps,
+		"worker_version":   version,
+		"availability":     "available",
+		"active_jobs":      0,
+		"capabilities":     helloCaps,
 	}); err != nil {
 		return err
 	}
@@ -338,7 +338,7 @@ func workerRunInferenceJob(
 	if cancelRequested {
 		_ = emit("cancelled", map[string]any{
 			"confirmed": false,
-			"reason": "House cancelled the local runtime request, but the bundled backend provides no independent stop acknowledgement",
+			"reason":    "House cancelled the local runtime request, but the bundled backend provides no independent stop acknowledgement",
 		})
 		return
 	}
