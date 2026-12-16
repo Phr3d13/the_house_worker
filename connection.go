@@ -67,6 +67,21 @@ func workerConnectionLoop(ctx context.Context, api *apiClient, cfg config, runti
 }
 
 func runWorkerConnection(parent context.Context, api *apiClient, cfg config, runtimeEngine *houseRuntime) error {
+	return runWorkerConnectionWithCapabilities(parent, api, cfg, runtimeEngine, collectCapabilities)
+}
+
+// The injectable capability collector keeps the persistent HTTP handshake
+// testable without running platform hardware probes or a real inference daemon.
+func runWorkerConnectionWithCapabilities(
+	parent context.Context,
+	api *apiClient,
+	cfg config,
+	runtimeEngine *houseRuntime,
+	collect func(*houseRuntime) capabilities,
+) error {
+	if collect == nil {
+		return errors.New("worker capability collector is required")
+	}
 	connectCtx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -131,7 +146,7 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 	handshakeComplete := false
 
 	heartbeat := func() error {
-		caps := collectCapabilities(runtimeEngine)
+		caps := collect(runtimeEngine)
 		activeMu.Lock()
 		activeJobs := 0
 		if active != nil {
@@ -152,7 +167,7 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 		})
 	}
 
-	helloCaps := collectCapabilities(runtimeEngine)
+	helloCaps := collect(runtimeEngine)
 	if err := writeMessage(map[string]any{
 		"type":             "hello",
 		"protocol_version": 2,
