@@ -1,8 +1,16 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestHouseWorkerCommandDecodesInferenceJobEnvelope(t *testing.T) {
@@ -47,6 +55,109 @@ func TestHouseWorkerCommandDecodesInferenceJobEnvelope(t *testing.T) {
 	}
 }
 
+
+func TestRunWorkerConnectionPerformsV2Handshake(t *testing.T) {
+	const nodeID = "worker-node"
+	const nodeToken = "01234567890123456789012345678901"
+	helloMessages := make(chan struct {
+		Type            string         `json:"type"`
+		ProtocolVersion int            `json:"protocol_version"`
+		WorkerVersion   string         `json:"worker_version"`
+		Availability    string         `json:"availability"`
+		ActiveJobs      int            `json:"active_jobs"`
+		Capabilities    map[string]any `json:"capabilities"`
+	}, 1)
+	handlerErrors := make(chan error, 1)
+
+	house := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost ||
+			r.URL.Path != "/api/v1/model-space/nodes/"+nodeID+"/connect" ||
+			r.Header.Get("Authorization") != "Bearer "+nodeToken {
+			handlerErrors <- fmt.Errorf("unexpected worker request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			handlerErrors <- errors.New("test House server does not support streaming")
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.WriteHeader(http.StatusOK)
+		flusher.Flush()
+
+		encoder := json.NewEncoder(w)
+		if err := encoder.Encode(map[string]any{
+			"type": "connected", "protocol_version": 2, "node_id": nodeID,
+		}); err != nil {
+			handlerErrors <- err
+			return
+		}
+		flusher.Flush()
+
+		scanner := bufio.NewScanner(r.Body)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				handlerErrors <- err
+			} else {
+				handlerErrors <- errors.New("worker closed request before sending hello")
+			}
+			return
+		}
+		var hello struct {
+			Type            string         `json:"type"`
+			ProtocolVersion int            `json:"protocol_version"`
+			WorkerVersion   string         `json:"worker_version"`
+			Availability    string         `json:"availability"`
+			ActiveJobs      int            `json:"active_jobs"`
+			Capabilities    map[string]any `json:"capabilities"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &hello); err != nil {
+			handlerErrors <- err
+			return
+		}
+		helloMessages <- hello
+		if err := encoder.Encode(map[string]any{
+			"type": "hello_ack", "protocol_version": 2, "node_id": nodeID,
+			"heartbeat_interval_seconds": 30,
+		}); err != nil {
+			handlerErrors <- err
+			return
+		}
+		flusher.Flush()
+	}))
+	defer house.Close()
+
+	api := newAPIClient(house.URL, "")
+	cfg := config{
+		NodeID: nodeID, NodeToken: nodeToken, HeartbeatSeconds: 30,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := runWorkerConnectionWithCapabilities(ctx, api, cfg, nil, func(*houseRuntime) capabilities {
+		return capabilities{}
+	})
+	if err == nil || !strings.Contains(err.Error(), "House closed the worker connection") {
+		t.Fatalf("runWorkerConnection error = %v, want House stream closure", err)
+	}
+
+	select {
+	case handlerErr := <-handlerErrors:
+		t.Fatalf("House test handler failed: %v", handlerErr)
+	case hello := <-helloMessages:
+		if hello.Type != "hello" || hello.ProtocolVersion != 2 {
+			t.Fatalf("worker hello type/version = %q/%d", hello.Type, hello.ProtocolVersion)
+		}
+		if hello.WorkerVersion != version || hello.Availability != "available" || hello.ActiveJobs != 0 {
+			t.Fatalf("unexpected worker hello: %#v", hello)
+		}
+		if hello.Capabilities == nil {
+			t.Fatal("worker hello omitted capabilities")
+		}
+	default:
+		t.Fatal("House did not receive the worker hello message")
+	}
+}
 
 func TestHouseWorkerCommandDecodesV2HandshakeAcknowledgements(t *testing.T) {
 	payloads := []string{
