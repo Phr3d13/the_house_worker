@@ -47,8 +47,7 @@ func workerConnectionLoop(ctx context.Context, api *apiClient, cfg config, runti
 				statusErr.StatusCode, statusErr.Body)
 		}
 
-		fmt.Fprintf(os.Stderr, "House worker connection lost: %v · retrying in %s
-", err, backoff)
+		fmt.Fprintf(os.Stderr, "House worker connection lost: %v · retrying in %s\n", err, backoff)
 		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
