@@ -1,0 +1,81 @@
+name: House Worker Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: house-worker-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish cross-platform packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify tag matches worker version
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          version="$(sed -nE 's/^const version = "([^"]+)".*/\1/p' main.go | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not read the worker version from main.go."
+            exit 1
+          fi
+
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [[ "$tag_version" != "$version" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match worker version v${version}."
+            exit 1
+          fi
+
+          echo "Building House Worker v${version}."
+
+      - name: Run checks and build all six platforms
+        run: make release
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+
+          version="$(sed -nE 's/^const version = "([^"]+)".*/\1/p' main.go | head -n 1)"
+          release_dir="dist/house-worker-v${version}"
+          archive="dist/house-worker-v${version}-all-platforms.tar.gz"
+
+          test -d "$release_dir"
+          test -f "$release_dir/SHA256SUMS"
+          test -f "$archive"
+          test -f "$archive.sha256"
+
+          assets=("$release_dir"/* "$archive" "$archive.sha256")
+          if (( ${#assets[@]} != 9 )); then
+            echo "::error::Expected six platform binaries, SHA256SUMS, and two release archive files; found ${#assets[@]} assets."
+            printf '  %s\n' "${assets[@]}"
+            exit 1
+          fi
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --title "House Worker ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
