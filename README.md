@@ -67,6 +67,8 @@ On first run, the worker asks House for a runtime manifest containing:
 
 Each file is downloaded over the authenticated House connection, written to a private temporary file, SHA-256 verified against the manifest, and atomically renamed into the worker runtime cache.
 
+House serves its bundled runtime directly when the worker matches the House server's platform and architecture. For a different target, the House owner must stage a matching House-managed runtime bundle under `<dataDir>/model-space/runtimes/<platform>-<architecture>` (or the directory configured by `HOUSE_MODEL_SPACE_RUNTIME_ROOT`). The executable is `ollama.exe` on Windows and `ollama` on Linux/macOS; supporting libraries may be placed under `build/lib/ollama` or `lib/ollama`. House documents this layout in [docs/MODEL_SPACE.md](https://github.com/Phr3d13/the_house/blob/main/docs/MODEL_SPACE.md).
+
 Runtime files are cached under `HOUSE_WORKER_RUNTIME_DIR` or the operating system's user cache directory. Model data is kept under `HOUSE_WORKER_MODELS_DIR` or the corresponding user cache directory.
 
 The worker launches only the verified House runtime executable and binds it to a loopback-only port selected by the operating system.
