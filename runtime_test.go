@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -155,6 +159,56 @@ func validRuntimeManifestForTest() runtimeManifest {
 			SHA256:     strings.Repeat("a", 64),
 			Executable: true,
 		}},
+	}
+}
+
+func TestEnsureRuntimeFileRestoresExecutablePermission(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix executable permissions are not used on Windows")
+	}
+
+	content := []byte("test llama-server helper")
+	digest := sha256.Sum256(content)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet ||
+			r.URL.Path != "/api/v1/model-space/nodes/worker-node/runtime/file" ||
+			r.URL.Query().Get("path") != "build/lib/ollama/llama-server" {
+			t.Errorf("unexpected runtime file request: %s %s", r.Method, r.URL.String())
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer worker-token" {
+			t.Errorf("runtime file request omitted node authorization")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write(content)
+	}))
+	defer server.Close()
+
+	api := &apiClient{
+		base:   server.URL,
+		token:  "worker-token",
+		nodeID: "worker-node",
+	}
+	root := t.TempDir()
+	file := runtimeFile{
+		Path:       "build/lib/ollama/llama-server",
+		SizeBytes:  int64(len(content)),
+		SHA256:     hex.EncodeToString(digest[:]),
+		Executable: true,
+	}
+	if err := ensureRuntimeFile(context.Background(), api, root, file); err != nil {
+		t.Fatalf("install executable runtime helper: %v", err)
+	}
+
+	installed := filepath.Join(root, filepath.FromSlash(file.Path))
+	info, err := os.Stat(installed)
+	if err != nil {
+		t.Fatalf("stat installed runtime helper: %v", err)
+	}
+	if info.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("installed runtime helper permissions = %o, want an executable bit", info.Mode().Perm())
 	}
 }
 
