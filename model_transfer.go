@@ -26,7 +26,66 @@ const (
 	maxModelTransferBlobs         = 512
 )
 
-var modelTransferDigestPattern = regexp.MustCompile(`^sha256:([0-9a-f]{64})$`)
+var (
+	modelTransferDigestPattern = regexp.MustCompile(`^sha256:([0-9a-f]{64})package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxModelTransferManifestBytes = 512 * 1024
+	maxModelTransferBlobBytes     = int64(256 * 1024 * 1024 * 1024)
+	maxModelTransferTotalBytes    = int64(512 * 1024 * 1024 * 1024)
+	maxModelTransferBlobs         = 512
+)
+
+)
+	modelTransferIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxModelTransferManifestBytes = 512 * 1024
+	maxModelTransferBlobBytes     = int64(256 * 1024 * 1024 * 1024)
+	maxModelTransferTotalBytes    = int64(512 * 1024 * 1024 * 1024)
+	maxModelTransferBlobs         = 512
+)
+
+)
+)
 
 type modelTransferBlob struct {
 	Digest    string `json:"digest"`
@@ -36,6 +95,7 @@ type modelTransferBlob struct {
 type modelTransferPlan struct {
 	Success               bool                `json:"success"`
 	Model                 string              `json:"model"`
+	TransferID            string              `json:"transfer_id"`
 	ManifestPath          string              `json:"manifest_path"`
 	ManifestSHA256        string              `json:"manifest_sha256"`
 	ManifestSizeBytes     int64               `json:"manifest_size_bytes"`
@@ -142,7 +202,7 @@ func installHouseModel(ctx context.Context, api *apiClient, modelName string, ou
 			continue
 		}
 		fmt.Fprintf(output, "Transferring %s · %s\n", blob.Digest, formatTransferBytes(blob.SizeBytes))
-		if err := downloadModelBlob(ctx, api, modelsDir, blob, func(written int64) {
+		if err := downloadModelBlob(ctx, api, modelsDir, plan.TransferID, blob, func(written int64) {
 			current := completed + written
 			fmt.Fprintf(output, "\r  %s / %s", formatTransferBytes(current), formatTransferBytes(plan.TotalBytes))
 		}); err != nil {
@@ -161,7 +221,7 @@ func installHouseModel(ctx context.Context, api *apiClient, modelName string, ou
 }
 
 func validateModelTransferPlan(plan modelTransferPlan, requestedModel string) ([]byte, error) {
-	if !plan.Success || plan.Model != requestedModel {
+	if !plan.Success || plan.Model != requestedModel || !modelTransferIDPattern.MatchString(plan.TransferID) {
 		return nil, errors.New("House returned an invalid model transfer plan")
 	}
 	if !safeWorkerManifestPath(plan.ManifestPath) {
@@ -248,6 +308,7 @@ func downloadModelBlob(
 	ctx context.Context,
 	api *apiClient,
 	modelsDir string,
+	transferID string,
 	blob modelTransferBlob,
 	onProgress func(int64),
 ) error {
@@ -300,7 +361,7 @@ func downloadModelBlob(
 	}
 
 	blobURL := "/api/v1/model-space/nodes/" + url.PathEscape(api.nodeID) +
-		"/models/transfer/blob?digest=" + url.QueryEscape(blob.Digest)
+		"/models/transfer/blob?digest=" + url.QueryEscape(blob.Digest) + "&transfer_id=" + url.QueryEscape(transferID)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, api.base+blobURL, nil)
 	if err != nil {
 		return err
