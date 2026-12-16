@@ -128,11 +128,15 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 			activeJobs = 1
 		}
 		activeMu.Unlock()
+		availability := "available"
+		if activeJobs > 0 {
+			availability = "busy"
+		}
 		return writeMessage(map[string]any{
 			"type":            "heartbeat",
 			"protocol_version": 2,
 			"worker_version":  version,
-			"availability":    "busy",
+			"availability":    availability,
 			"active_jobs":     activeJobs,
 			"capabilities":    caps,
 		})
@@ -208,9 +212,8 @@ func runWorkerConnection(parent context.Context, api *apiClient, cfg config, run
 		active = current
 		activeMu.Unlock()
 
-		_ = heartbeat()
-
 		go func() {
+			_ = heartbeat()
 			defer jobCancel()
 			workerRunInferenceJob(jobCtx, current, runtimeEngine, writeMessage)
 			activeMu.Lock()
