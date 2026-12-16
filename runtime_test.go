@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-
 func TestBuildOllamaChatPayloadMatchesHouseAdapterMapping(t *testing.T) {
 	thinking := true
 	request := inferenceRequest{
