@@ -74,9 +74,6 @@ func TestInstallHouseModelResumesInterruptedBlobTransfer(t *testing.T) {
 			if got := r.URL.Query().Get("transfer_id"); got != plan.TransferID {
 				t.Errorf("transfer ID = %q, want %q", got, plan.TransferID)
 			}
-			if got := r.URL.Query().Get("transfer_id"); got != plan.TransferID {
-				t.Errorf("transfer ID = %q, want %q", got, plan.TransferID)
-			}
 			rangeHeader := r.Header.Get("Range")
 			if rangeHeader == "" {
 				mu.Lock()
@@ -202,5 +199,10 @@ func TestValidateModelTransferPlanAndName(t *testing.T) {
 	bad.TotalBytes++
 	if _, err := validateModelTransferPlan(bad, "qwen3:4b"); err == nil {
 		t.Fatal("plan with mismatched total size accepted")
+	}
+	bad = plan
+	bad.TransferID = "not-a-transfer-grant"
+	if _, err := validateModelTransferPlan(bad, "qwen3:4b"); err == nil {
+		t.Fatal("plan with invalid transfer grant accepted")
 	}
 }
