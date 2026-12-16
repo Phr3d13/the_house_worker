@@ -88,10 +88,11 @@ type enrollmentResponse struct {
 }
 
 type apiClient struct {
-	base string
-	token string
-	nodeID string
-	http *http.Client
+	base     string
+	token    string
+	nodeID   string
+	http     *http.Client
+	longHTTP *http.Client
 }
 
 func main() {
@@ -349,13 +350,32 @@ func (e *httpStatusError) Error() string { return fmt.Sprintf("House returned HT
 
 func newAPIClient(base, token string) *apiClient {
 	transport := &http.Transport{Proxy: nil, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second}
-	return &apiClient{base: strings.TrimRight(base, "/"), token: token, http: &http.Client{
-		Transport: transport, Timeout: 15 * time.Second,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	checkRedirect := func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	return &apiClient{
+		base: strings.TrimRight(base, "/"),
+		token: token,
+		http: &http.Client{
+			Transport: transport,
+			Timeout: 15 * time.Second,
+			CheckRedirect: checkRedirect,
+		},
+		longHTTP: &http.Client{
+			Transport: transport,
+			Timeout: 0,
+			CheckRedirect: checkRedirect,
+		},
+	}
+}
+
+func (c *apiClient) doLong(ctx context.Context, method, path string, body any, out any) error {
+	return c.doWithClient(ctx, method, path, body, out, c.longHTTP)
 }
 
 func (c *apiClient) do(ctx context.Context, method, path string, body any, out any) error {
+	return c.doWithClient(ctx, method, path, body, out, c.http)
+}
+
+func (c *apiClient) doWithClient(ctx context.Context, method, path string, body any, out any, client *http.Client) error {
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body); if err != nil { return err }
