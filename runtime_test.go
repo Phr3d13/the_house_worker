@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestInspectModelCapabilitiesUsesAndCachesHouseRuntimeMetadata(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/show" {
 			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -25,7 +26,7 @@ func TestInspectModelCapabilitiesUsesAndCachesHouseRuntimeMetadata(t *testing.T)
 		if body.Model != "vision-model:latest" || body.Verbose {
 			t.Fatalf("unexpected request body: %#v", body)
 		}
-		calls++
+		calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"capabilities":["completion","tools","vision","unknown","vision"]}`))
 	}))
@@ -50,7 +51,7 @@ func TestInspectModelCapabilitiesUsesAndCachesHouseRuntimeMetadata(t *testing.T)
 	if len(second) != 3 || second[0] != "completion" {
 		t.Fatalf("cached capabilities were modified: %#v", second)
 	}
-	if calls != 1 {
-		t.Fatalf("metadata endpoint calls = %d, want 1", calls)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("metadata endpoint calls = %d, want 1", got)
 	}
 }
