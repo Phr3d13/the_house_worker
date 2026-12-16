@@ -50,10 +50,17 @@ type runtimeManifest struct {
 }
 
 type houseModel struct {
-	Name         string   `json:"name"`
-	SizeBytes    uint64   `json:"size_bytes"`
-	Loaded       bool     `json:"loaded"`
-	Capabilities []string `json:"capabilities"`
+	Name            string   `json:"name"`
+	SizeBytes       uint64   `json:"size_bytes"`
+	Loaded          bool     `json:"loaded"`
+	Capabilities    []string `json:"capabilities"`
+	InspectionError string   `json:"inspection_error,omitempty"`
+}
+
+type modelCapabilitiesCacheEntry struct {
+	checkedAt       time.Time
+	capabilities    []string
+	inspectionError string
 }
 
 type houseLoadedModel struct {
@@ -78,11 +85,12 @@ type houseRuntime struct {
 	baseURL    string
 	version    string
 
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	cancel  context.CancelFunc
-	done    chan struct{}
-	exitErr error
+	mu                     sync.Mutex
+	cmd                    *exec.Cmd
+	cancel                 context.CancelFunc
+	done                   chan struct{}
+	exitErr                error
+	modelCapabilitiesCache map[string]modelCapabilitiesCacheEntry
 }
 
 type inferenceRequest struct {
@@ -530,6 +538,70 @@ func (rt *houseRuntime) stop() error {
 	return nil
 }
 
+func (rt *houseRuntime) inspectModelCapabilities(
+	ctx context.Context,
+	client *http.Client,
+	modelID string,
+) ([]string, string) {
+	now := time.Now()
+	rt.mu.Lock()
+	if cached, ok := rt.modelCapabilitiesCache[modelID]; ok {
+		ttl := 5 * time.Minute
+		if cached.inspectionError != "" {
+			ttl = 30 * time.Second
+		}
+		if now.Sub(cached.checkedAt) < ttl {
+			capabilities := append([]string(nil), cached.capabilities...)
+			rt.mu.Unlock()
+			return capabilities, cached.inspectionError
+		}
+	}
+	rt.mu.Unlock()
+
+	body, err := json.Marshal(map[string]any{"model": modelID, "verbose": false})
+	if err != nil {
+		return []string{}, err.Error()
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, rt.baseURL+"/api/show", bytes.NewReader(body))
+	if err != nil {
+		return []string{}, err.Error()
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		return rt.cacheModelCapabilities(modelID, nil, err.Error())
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return rt.cacheModelCapabilities(
+			modelID, nil, fmt.Sprintf("Ollama model inspection returned HTTP %d", response.StatusCode),
+		)
+	}
+	var metadata struct {
+		Capabilities []string `json:"capabilities"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&metadata); err != nil {
+		return rt.cacheModelCapabilities(modelID, nil, err.Error())
+	}
+	return rt.cacheModelCapabilities(modelID, metadata.Capabilities, "")
+}
+
+func (rt *houseRuntime) cacheModelCapabilities(modelID string, capabilities []string, inspectionError string) ([]string, string) {
+	copyOfCapabilities := append([]string(nil), capabilities...)
+	rt.mu.Lock()
+	if rt.modelCapabilitiesCache == nil {
+		rt.modelCapabilitiesCache = make(map[string]modelCapabilitiesCacheEntry)
+	}
+	rt.modelCapabilitiesCache[modelID] = modelCapabilitiesCacheEntry{
+		checkedAt:       time.Now(),
+		capabilities:    copyOfCapabilities,
+		inspectionError: inspectionError,
+	}
+	rt.mu.Unlock()
+	return append([]string(nil), copyOfCapabilities...), inspectionError
+}
+
 func (rt *houseRuntime) info(ctx context.Context) (houseRuntimeInfo, error) {
 	info := houseRuntimeInfo{
 		Status:          "available",
@@ -597,13 +669,34 @@ func (rt *houseRuntime) info(ctx context.Context) (houseRuntimeInfo, error) {
 			}
 		}
 	}
-	for _, model := range tags.Models {
-		info.InstalledModels = append(info.InstalledModels, houseModel{
-			Name: model.Name,
-			SizeBytes: model.Size,
-			Loaded:    loaded[model.Name].Name != "",
-			Capabilities: []string{"completion", "tools"},
-		})
+	installed := tags.Models
+	if len(installed) > 100 {
+		installed = installed[:100]
+	}
+	info.InstalledModels = make([]houseModel, len(installed))
+	for offset := 0; offset < len(installed); offset += 4 {
+		end := offset + 4
+		if end > len(installed) {
+			end = len(installed)
+		}
+		var wait sync.WaitGroup
+		for index := offset; index < end; index++ {
+			index := index
+			model := installed[index]
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				capabilities, inspectionError := rt.inspectModelCapabilities(ctx, client, model.Name)
+				info.InstalledModels[index] = houseModel{
+					Name:            model.Name,
+					SizeBytes:       model.Size,
+					Loaded:          loaded[model.Name].Name != "",
+					Capabilities:    capabilities,
+					InspectionError: inspectionError,
+				}
+			}()
+		}
+		wait.Wait()
 	}
 	for _, model := range loaded {
 		info.LoadedModels = append(info.LoadedModels, model)
