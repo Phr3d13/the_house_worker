@@ -253,9 +253,9 @@ It may request a transfer plan for one exact installed model:
 
 `GET /api/v1/model-space/nodes/{node_id}/models/transfer/manifest?model={model-name}`
 
-The plan contains the named Ollama manifest, its SHA-256 digest, and the unique content-addressed blobs referenced by that model. The worker downloads each blob through:
+The plan contains the named Ollama manifest, its SHA-256 digest, the unique content-addressed blobs referenced by that model, and a short-lived transfer grant. The grant is bound to that worker node and the exact digest set in the plan; blob requests outside that set are rejected. Grants expire after six hours. The worker downloads each blob through:
 
-`GET /api/v1/model-space/nodes/{node_id}/models/transfer/blob?digest=sha256:{hex}`
+`GET /api/v1/model-space/nodes/{node_id}/models/transfer/blob?digest=sha256:{hex}&transfer_id={grant}`
 
 Blob downloads support a single open-ended `Range: bytes={offset}-` request for resumption. The worker verifies the expected byte count and SHA-256 digest before atomically installing each blob. Interrupted downloads remain as private `.partial` files and can be resumed by repeating the same install command. The model's named manifest is installed only after all its referenced blobs pass verification, so an incomplete model is never advertised to House.
 
