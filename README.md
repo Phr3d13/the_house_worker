@@ -1,8 +1,10 @@
 # House Worker
 
-House Worker is an optional native companion that lets an explicitly enrolled machine contribute hardware and local-runtime information to House Model Space. It is separate from the House chat client and runs as an ordinary user process.
+House Worker is an optional native companion that lets an explicitly enrolled machine contribute hardware and **House-managed local inference** to House Model Space. It is separate from the House chat client and runs as an ordinary user process.
 
-**Current scope: v0.1 pairing and resource-heartbeat foundation.** Pairing is supported by House builds that include the Model Space enrollment and heartbeat API. The worker does not execute remote inference jobs in this release.
+**Current scope: v0.2 persistent Model Space inference.** The worker provisions the same House-owned inference runtime used by the House server, verifies every runtime file against House-provided SHA-256 digests, starts that runtime in its own user-space cache, and keeps one authenticated outbound connection to House for inference jobs and streamed results.
+
+**A worker does not require Ollama to be installed separately.** The executable and its runtime libraries come from House. The worker never launches an Ollama binary from the system PATH and never exposes its local inference daemon to the network.
 
 ## Build, test, and release locally
 
@@ -18,7 +20,7 @@ make release     # check, build, package, and checksum a local release bundle
 
 The build matrix is Linux amd64/arm64, Windows amd64/arm64, and macOS amd64/arm64. Cross-compilation is performed by the Go toolchain on your own machine; no target operating system or remote runner is needed. `make release` leaves the binaries, per-binary checksums, and an all-platforms tarball under `dist/`. It does not upload anything.
 
-There are deliberately no GitHub Actions workflows in this repository. GitHub is only the source-code host here; building, testing, and preparing distributable binaries remain local operations. You can distribute the generated artifacts through any hosting or transfer method you control.
+There are deliberately no GitHub Actions workflows in this repository. GitHub is only the source-code host here; building, testing, and preparing distributable binaries remain local operations.
 
 The executable is a normal user-space binary. It does not require root, system package installation, a background service, or a phone number.
 
@@ -48,22 +50,67 @@ Remote House addresses require HTTPS. Plain HTTP is allowed only for localhost a
 ./house-worker forget
 ```
 
-`run` sends an immediate heartbeat and continues at the server-selected interval. Stop with Ctrl+C. HTTP 401, 403, or 404 is treated as an unavailable or revoked node and stops the worker. Transient failures use bounded retries.
+`run` provisions the House-managed inference runtime into the worker's user cache when necessary, starts it on loopback, establishes the outbound Model Space connection, and waits for House jobs. Stop with Ctrl+C.
 
-`forget` removes the local credential only; an owner must also revoke the node in House Model Space. Pausing a node in House causes `run` to exit at its next heartbeat; after the owner enables it again, start `house-worker run` manually to reconnect.
+The worker reconnects after transient connection loss using bounded backoff. HTTP 401, 403, or 404 from the worker connection is treated as an unavailable or revoked node and stops the worker.
+
+Pausing a node closes its active Model Space connection immediately. After the owner enables the node again, `house-worker run` must be started manually.
+
+## House-managed runtime
+
+On first run, the worker asks House for a runtime manifest containing:
+
+- the exact runtime identity and platform/architecture;
+- the bundled inference executable;
+- required runtime libraries;
+- House's configured inference environment values.
+
+Each file is downloaded over the authenticated House connection, written to a private temporary file, SHA-256 verified against the manifest, and atomically renamed into the worker runtime cache.
+
+Runtime files are cached under `HOUSE_WORKER_RUNTIME_DIR` or the operating system's user cache directory. Model data is kept under `HOUSE_WORKER_MODELS_DIR` or the corresponding user cache directory.
+
+The worker launches only the verified House runtime executable and binds it to a loopback-only port selected by the operating system.
+
+## Inference jobs
+
+House remains the authority for the resident turn. A worker receives only the bounded inference request needed for the selected model invocation:
+
+- request, turn, and resident IDs;
+- selected `model-space/<model>` model;
+- House-assembled messages and relevant image data;
+- currently exposed tool definitions;
+- inference options and response format;
+- an absolute deadline.
+
+The worker returns House inference-contract events over the same authenticated connection: activity, streamed content deltas, tool calls, usage, completion, cancellation, or failure.
+
+**The worker does not execute House tools.** Tool definitions are data supplied to the local model. Any resulting tool call is streamed back to House, where normal House authorization and execution remain in force.
+
+The first implementation intentionally does **not** copy model weights from the House server into the worker. A worker currently advertises only models already present in its House-managed model cache. Model synchronization/provisioning is a separate next step so it can be built around verified model artifacts rather than an ad-hoc file copy.
 
 ## Reported capabilities
 
-The worker reports logical CPU count, host RAM where the platform query succeeds, NVIDIA GPU details when `nvidia-smi` is installed, and locally available Ollama installed/loaded model metadata. Ollama discovery is limited to `127.0.0.1:11434`; prompts and inference content are never read.
+The worker reports logical CPU count, host RAM where the platform query succeeds, NVIDIA GPU details when `nvidia-smi` is installed, and the installed/loaded models exposed by its House-managed runtime.
 
-Hardware numbers are observations, not resource reservations or guaranteed capacity. v0.1 does not download models, run inference jobs, expose the local Ollama API, accept shell commands, or access House memories, conversations, credentials, or tools.
+Hardware numbers are observations, not resource reservations or guaranteed capacity. The worker does not expose its local runtime API to other machines, accept shell commands, or access House memories, conversations, credentials, or general tools.
 
 ## Local credential storage
 
-Configuration is kept under the current user's OS config directory in `house-worker/config.json`. Unix-like systems use a 0700 directory and 0600 file. Windows uses the current user's config directory and inherited profile ACLs. The node token is a local bearer secret; OS keychain integration/encryption is a future hardening step.
+Configuration is kept under the current user's OS config directory in `house-worker/config.json`. Unix-like systems use a 0700 directory and 0600 file. Windows uses the current user's config directory and inherited profile ACLs. The node token is a local bearer secret; OS keychain integration/encryption remains a future hardening step.
 
 Set `HOUSE_WORKER_CONFIG_DIR` to override the config directory for portable deployments and tests.
 
+Optional runtime/model cache overrides:
+
+```sh
+HOUSE_WORKER_RUNTIME_DIR=/path/to/runtime-cache
+HOUSE_WORKER_MODELS_DIR=/path/to/model-cache
+```
+
 ## Protocol and integration status
 
-See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the enrollment and heartbeat contract. House now provides owner-controlled one-time enrollment-key issuance, a persistent worker registry, node-scoped credentials, heartbeats, and pause/revoke controls. Resource allocation and remote inference dispatch are not implemented yet.
+See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the v2 enrollment, runtime-provisioning, persistent-connection, inference-job, event, and cancellation contract.
+
+House provides owner-controlled one-time enrollment-key issuance, a persistent worker registry, node-scoped credentials, live worker sessions, runtime provisioning, streamed inference dispatch, and pause/revoke controls.
+
+Resource reservation and model-weight synchronization are not implemented yet.
