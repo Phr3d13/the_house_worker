@@ -1,6 +1,6 @@
-# House Model Space worker protocol (v1)
+# House Model Space worker protocol (v2)
 
-This repository implements the worker side of the first Model Space pairing and heartbeat slice. House server builds containing the Model Space registry and owner controls implement the matching endpoints. Older House builds without those routes will return an HTTP error (normally 404).
+This repository implements the worker side of House Model Space enrollment, runtime provisioning, persistent inference dispatch, and streamed inference results.
 
 ## Security boundary
 
@@ -8,7 +8,9 @@ This repository implements the worker side of the first Model Space pairing and 
 - House returns a distinct node-scoped bearer credential. The worker sends it only to the same House origin and only in the Authorization header.
 - HTTPS is required for remote House addresses. HTTP is allowed only on localhost or a loopback IP. TLS verification is never disabled, and redirects are rejected.
 - The worker has no House conversation, resident-memory, file-system, settings, or general tool permissions.
-- v0.1 executes no remote jobs and accepts no commands or executable payloads from House.
+- The worker accepts only the defined Model Space protocol messages. It does not accept shell commands, arbitrary executable payloads, or arbitrary URLs from House.
+- The runtime executable and libraries are accepted only after matching the SHA-256 digests supplied by House.
+- The worker runtime binds to loopback only. Its local inference API is not exposed as a Model Space service.
 
 ## Enrollment
 
@@ -21,7 +23,7 @@ Request:
   "enrollment_key": "single-use-owner-created-key",
   "node": {
     "name": "office-gpu",
-    "worker_version": "0.1.0",
+    "worker_version": "0.2.0",
     "platform": "linux",
     "architecture": "amd64",
     "availability": "available",
@@ -34,9 +36,9 @@ Request:
       },
       "gpu": { "status": "unknown", "source": "nvidia-smi", "devices": [] },
       "runtimes": {
-        "ollama": {
+        "house": {
           "status": "unavailable",
-          "endpoint": "http://127.0.0.1:11434",
+          "engine": "house-ollama",
           "installed_models": [],
           "loaded_models": []
         }
@@ -56,11 +58,11 @@ Success response:
 }
 ```
 
-House atomically consumes the enrollment key, checks its expiry and single-use state, creates the node record, and issues an independently revocable high-entropy credential. The House registry stores only a hash of the enrollment key and node credential. Never log enrollment keys or node credentials.
+House atomically consumes the enrollment key, checks its expiry and single-use state, creates the node record, and issues an independently revocable high-entropy credential. The House registry stores only hashes of enrollment keys and node credentials. Never log enrollment keys or node credentials.
 
-## Heartbeat
+## Runtime manifest
 
-`POST /api/v1/model-space/nodes/{node_id}/heartbeat`
+`GET /api/v1/model-space/nodes/{node_id}/runtime`
 
 Authentication:
 
@@ -68,43 +70,211 @@ Authentication:
 Authorization: Bearer <node-scoped-credential>
 ```
 
-Request:
+The response contains the exact House-managed runtime identity and a list of files:
 
 ```json
 {
-  "worker_version": "0.1.0",
-  "observed_at": "2026-12-15T19:00:00Z",
-  "availability": "available",
-  "active_jobs": 0,
-  "capabilities": {}
+  "success": true,
+  "protocol_version": 2,
+  "runtime_id": "house-ollama-managed-0123456789abcdef",
+  "engine": "house-ollama",
+  "platform": "linux",
+  "architecture": "amd64",
+  "entrypoint": "ollama",
+  "files": [
+    {
+      "path": "ollama",
+      "size_bytes": 123456789,
+      "sha256": "…",
+      "executable": true
+    }
+  ],
+  "environment": {
+    "num_parallel": "1",
+    "context_length": "65536",
+    "flash_attention": "true",
+    "kv_cache_type": "q8_0"
+  }
 }
 ```
 
-Response:
+The worker rejects a manifest whose platform or architecture does not match its build.
+
+## Runtime files
+
+`GET /api/v1/model-space/nodes/{node_id}/runtime/file?path=<manifest-path>`
+
+The request is authenticated with the node credential. House serves only paths already present in the runtime manifest. The worker downloads each file to a private temporary file, verifies the exact byte count and SHA-256 digest, then renames it into the immutable runtime cache.
+
+Symlinks are not followed for runtime manifest generation or file serving.
+
+## Persistent connection
+
+`POST /api/v1/model-space/nodes/{node_id}/connect`
+
+Authentication:
+
+```http
+Authorization: Bearer <node-scoped-credential>
+Content-Type: application/x-ndjson
+Accept: application/x-ndjson
+```
+
+The worker initiates one long-lived outbound HTTP request. House responds with a long-lived NDJSON stream on the response body. This keeps the worker behind normal outbound firewall/NAT rules; House does not open an inbound connection to the worker.
+
+The worker request body carries worker-originated messages. House response data carries House-originated commands.
+
+### Worker to House messages
+
+Hello:
 
 ```json
 {
-  "enabled": true,
+  "type": "hello",
+  "protocol_version": 2,
+  "worker_version": "0.2.0",
+  "availability": "available",
+  "active_jobs": 0,
+  "capabilities": { "runtimes": { "house": {} } }
+}
+```
+
+Heartbeat:
+
+```json
+{
+  "type": "heartbeat",
+  "protocol_version": 2,
+  "worker_version": "0.2.0",
+  "availability": "busy",
+  "active_jobs": 1,
+  "capabilities": { "runtimes": { "house": {} } }
+}
+```
+
+Inference event:
+
+```json
+{
+  "type": "event",
+  "event": {
+    "schema_version": 1,
+    "request_id": "turn-request-id",
+    "sequence": 7,
+    "type": "content.delta",
+    "occurred_at": "2026-12-16T09:00:00.000Z",
+    "data": { "text": "hello" }
+  }
+}
+```
+
+The embedded event follows House's provider-neutral inference event contract. Terminal events are `completed`, `failed`, or `cancelled`.
+
+## House to worker messages
+
+Connected:
+
+```json
+{ "type": "connected", "protocol_version": 2, "node_id": "stable-node-id" }
+```
+
+Hello acknowledgement:
+
+```json
+{
+  "type": "hello_ack",
+  "protocol_version": 2,
+  "node_id": "stable-node-id",
   "heartbeat_interval_seconds": 30
 }
 ```
 
-- Successful 2xx is an accepted heartbeat.
-- `enabled: false` tells the worker to stop reporting.
-- HTTP 401, 403, or 404 is treated as a rejected/revoked/unavailable node; the worker stops instead of retrying forever.
-- Other failures use bounded retry from 5 to 60 seconds.
-- House updates last-seen time and the latest observation only after authenticating the node token and validating the payload. The current registry caps capability observations at 64 KiB and treats heartbeat presence as online for three heartbeat intervals.
-- CPU/RAM/VRAM values are observations, not reservations or guarantees.
+Inference job:
 
-## Owner controls
+```json
+{
+  "type": "job",
+  "request": {
+    "request_id": "turn-request-id",
+    "turn_id": "turn-id",
+    "resident_id": "resident-id",
+    "model": {
+      "provider_id": "model-space",
+      "model_id": "qwen3:4b"
+    },
+    "messages": [],
+    "tools": [],
+    "options": {
+      "temperature": 0.7,
+      "max_output_tokens": 1024
+    },
+    "deadline_at": "2026-12-16T09:15:00.000Z"
+  }
+}
+```
 
-The House owner WebUI creates enrollment keys with a configurable lifetime from 1 to 60 minutes. Keys are single-use and their raw value is shown only once. Owners can review enrolled workers and recent key status, pause or enable a worker, revoke a worker credential, and revoke unused keys. Pausing causes the worker to stop after its next heartbeat; enabling it again does not start the local process, so run `house-worker run` on that machine. A revoked worker must pair again using a new key.
+Cancellation:
+
+```json
+{
+  "type": "cancel",
+  "request_id": "turn-request-id",
+  "reason": "House requested inference cancellation"
+}
+```
+
+House may also send `ping` and the worker responds with `pong`. A disabled node receives:
+
+```json
+{ "type": "disabled", "reason": "node_disabled" }
+```
+
+and the worker stops.
+
+## Model selection
+
+The provider ID `model-space` distinguishes worker-hosted models from the House server's normal local `ollama` provider.
+
+House only dispatches a job to a worker that currently advertises the requested model in its House-managed runtime inventory. The worker never decides which resident should use a model.
+
+Model weights are **not transferred by the v2 connection yet**. The worker currently needs the requested model to already exist in its own House-managed model cache.
+
+## Cancellation semantics
+
+Cancellation is intentionally conservative.
+
+House's inference broker accepts cancellation confirmation only when the provider reports a confirmed stop. The worker therefore does **not** claim that the bundled backend stopped merely because its local request context was cancelled.
+
+For the current runtime:
+
+- a normal completion emits `completed`;
+- a runtime error emits `failed`;
+- House cancellation emits `cancelled` with `confirmed: false`;
+- a worker deadline expiry emits `cancelled` with `confirmed: false`.
+
+An unconfirmed cancellation remains an inference-ownership uncertainty at the House broker rather than being silently treated as successful cancellation.
+
+## Legacy heartbeat endpoint
+
+The House server retains:
+
+`POST /api/v1/model-space/nodes/{node_id}/heartbeat`
+
+for compatibility with the v0.1 worker protocol. v0.2 workers use the persistent connection for live heartbeats and inference.
+
+## Owner controls and lifecycle
+
+Owners create enrollment keys, review workers, and pause, enable, or revoke nodes.
+
+Disabling or revoking a node closes its active persistent connection. Re-enabling a disabled node does not start a stopped worker process; the owner/user must run `house-worker run` again on that machine.
 
 ## Capability semantics
 
-- Memory and GPU report `available` or `unknown`; unknown does not mean no device or zero capacity.
 - CPU is logical processor count, not a compute quota.
-- NVIDIA telemetry is read from `nvidia-smi`. Other GPU vendors remain unknown in v0.1.
-- Host memory is queried on Linux, macOS, and Windows; failed queries remain unknown.
-- Ollama discovery is fixed to `127.0.0.1:11434`. Only version, model names/sizes, loaded VRAM, and context lengths are inspected.
-- No worker-side physical resource reservation occurs in this version.
+- Memory and GPU values are observations, not reservations or guarantees.
+- NVIDIA telemetry is read from `nvidia-smi`; other GPU vendors may remain unknown.
+- Runtime model inventory comes from the worker's House-managed runtime.
+- Worker runtime files are private user-space assets. They are not installed as system packages.
+- House capabilities and tools remain House-owned. Tool definitions can cross the connection as part of an inference request; tool execution never moves into the worker.
+
+Resource reservation and model-weight synchronization remain future protocol capabilities.
