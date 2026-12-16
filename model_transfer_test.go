@@ -101,7 +101,13 @@ func TestInstallHouseModelResumesInterruptedBlobTransfer(t *testing.T) {
 				_, _ = w.Write(blobBytes)
 				return
 			}
-			offset, err := strconv.ParseInt(strings.TrimPrefix(rangeHeader, "bytes="), 10, 64)
+			rangeValue := strings.TrimPrefix(rangeHeader, "bytes=")
+			if !strings.HasSuffix(rangeValue, "-") {
+				t.Errorf("invalid resume range %q", rangeHeader)
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+				return
+			}
+			offset, err := strconv.ParseInt(strings.TrimSuffix(rangeValue, "-"), 10, 64)
 			if err != nil || offset < 0 || offset >= int64(len(blobBytes)) {
 				t.Errorf("invalid resume range %q", rangeHeader)
 				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
