@@ -129,7 +129,10 @@ func installHouseModel(ctx context.Context, api *apiClient, modelName string, ou
 
 	var completed int64
 	for _, blob := range plan.Blobs {
-		finalPath := filepath.Join(modelsDir, "blobs", "sha256-"+strings.TrimPrefix(blob.Digest, "sha256:"))
+		finalPath, pathErr := safeWorkerStorePath(modelsDir, filepath.Join("blobs", "sha256-"+strings.TrimPrefix(blob.Digest, "sha256:")), true)
+		if pathErr != nil {
+			return fmt.Errorf("prepare worker model blob path: %w", pathErr)
+		}
 		alreadyPresent, verifyErr := verifyModelBlob(finalPath, blob)
 		if verifyErr != nil {
 			return verifyErr
