@@ -30,7 +30,7 @@ fi
 format_diff="$(gofmt -d "${go_files[@]}")"
 if [[ -n "$format_diff" ]]; then
   printf '%s\n' "$format_diff" >&2
-  echo "Go source is not gofmt-clean. Run: gofmt -w main.go main_test.go" >&2
+  echo "Go source is not gofmt-clean. Run: make format" >&2
   exit 1
 fi
 
