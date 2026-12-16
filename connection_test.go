@@ -46,3 +46,20 @@ func TestHouseWorkerCommandDecodesInferenceJobEnvelope(t *testing.T) {
 		t.Fatalf("messages were not decoded: %#v", command.Request.Messages)
 	}
 }
+
+
+func TestHouseWorkerCommandDecodesV2HandshakeAcknowledgements(t *testing.T) {
+	payloads := []string{
+		`{"type":"connected","protocol_version":2,"node_id":"worker-node"}`,
+		`{"type":"hello_ack","protocol_version":2,"node_id":"worker-node","heartbeat_interval_seconds":30}`,
+	}
+	for _, payload := range payloads {
+		var command houseWorkerCommand
+		if err := json.Unmarshal([]byte(payload), &command); err != nil {
+			t.Fatalf("decode handshake command: %v", err)
+		}
+		if command.ProtocolVersion != 2 || command.NodeID != "worker-node" {
+			t.Fatalf("handshake fields were not decoded: %#v", command)
+		}
+	}
+}
