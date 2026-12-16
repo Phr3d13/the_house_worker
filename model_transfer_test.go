@@ -86,6 +86,16 @@ func TestInstallHouseModelResumesInterruptedBlobTransfer(t *testing.T) {
 					w.Header().Set("Content-Length", strconv.Itoa(len(blobBytes)))
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write(blobBytes[:cut])
+					// Flush the truncated response before aborting. The manifest
+					// request leaves this connection reusable, so net/http may
+					// transparently retry the GET if the abort happens before any
+					// response bytes reach the client.
+					flusher, ok := w.(http.Flusher)
+					if !ok {
+						t.Error("test server response writer does not support flushing")
+					} else {
+						flusher.Flush()
+					}
 					panic(http.ErrAbortHandler)
 				}
 				_, _ = w.Write(blobBytes)
