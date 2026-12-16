@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	maxModelTransferManifestBytes = 1 * 1024 * 1024
+	maxModelTransferManifestBytes = 512 * 1024
 	maxModelTransferBlobBytes     = int64(256 * 1024 * 1024 * 1024)
 	maxModelTransferTotalBytes    = int64(512 * 1024 * 1024 * 1024)
 	maxModelTransferBlobs         = 512
@@ -193,7 +193,7 @@ func validateModelTransferPlan(plan modelTransferPlan, requestedModel string) ([
 	var total int64
 	for _, blob := range plan.Blobs {
 		match := modelTransferDigestPattern.FindStringSubmatch(strings.ToLower(blob.Digest))
-		if match == nil || blob.SizeBytes < 0 || blob.SizeBytes > maxModelTransferBlobBytes ||
+		if match == nil || blob.SizeBytes < 1 || blob.SizeBytes > maxModelTransferBlobBytes ||
 			total > maxModelTransferTotalBytes-blob.SizeBytes {
 			return nil, errors.New("House returned an invalid model blob descriptor")
 		}
