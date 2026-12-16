@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -37,10 +36,13 @@ type config struct {
 
 type capabilities struct {
 	CPU struct {
-		LogicalProcessors int `json:"logical_processors"`
+		LogicalProcessors int    `json:"logical_processors"`
+		Architecture      string `json:"architecture,omitempty"`
+		Model             string `json:"model,omitempty"`
 	} `json:"cpu"`
-	Memory memoryInfo `json:"memory"`
-	GPU gpuInfo `json:"gpu"`
+	Memory   memoryInfo  `json:"memory"`
+	GPU      gpuInfo     `json:"gpu"`
+	Compute  computeInfo `json:"compute"`
 	Runtimes struct {
 		House houseRuntimeInfo `json:"house"`
 	} `json:"runtimes"`
@@ -53,18 +55,28 @@ type memoryInfo struct {
 }
 
 type gpuInfo struct {
-	Status string `json:"status"`
-	Source string `json:"source"`
+	Status  string      `json:"status"`
+	Source  string      `json:"source"`
 	Devices []gpuDevice `json:"devices"`
 }
 
 type gpuDevice struct {
-	Name string `json:"name"`
-	MemoryTotalBytes uint64 `json:"memory_total_bytes,omitempty"`
-	MemoryFreeBytes uint64 `json:"memory_free_bytes,omitempty"`
-	MemoryUsedBytes uint64 `json:"memory_used_bytes,omitempty"`
-	UtilizationPercent *float64 `json:"utilization_percent"`
-	TemperatureCelsius *float64 `json:"temperature_celsius"`
+	Name               string   `json:"name"`
+	Vendor             string   `json:"vendor,omitempty"`
+	VendorID           string   `json:"vendor_id,omitempty"`
+	DeviceID           string   `json:"device_id,omitempty"`
+	Driver             string   `json:"driver,omitempty"`
+	DriverVersion      string   `json:"driver_version,omitempty"`
+	Backends           []string `json:"backends,omitempty"`
+	MemoryTotalBytes   uint64   `json:"memory_total_bytes,omitempty"`
+	MemoryFreeBytes    uint64   `json:"memory_free_bytes,omitempty"`
+	MemoryUsedBytes    uint64   `json:"memory_used_bytes,omitempty"`
+	UtilizationPercent *float64 `json:"utilization_percent,omitempty"`
+	TemperatureCelsius *float64 `json:"temperature_celsius,omitempty"`
+}
+
+type computeInfo struct {
+	AvailableBackends []string `json:"available_backends"`
 }
 
 type enrollmentRequest struct {
@@ -435,8 +447,11 @@ func saveConfig(path string, cfg config) error {
 func collectCapabilities(runtimeEngine *houseRuntime) capabilities {
 	var c capabilities
 	c.CPU.LogicalProcessors = runtime.NumCPU()
+	c.CPU.Architecture = runtime.GOARCH
+	c.CPU.Model = collectCPUModel()
 	c.Memory = collectMemory()
-	c.GPU = collectNVIDIA()
+	c.GPU = collectGPU()
+	c.Compute = collectComputeBackends(c.GPU)
 	c.Runtimes.House = houseRuntimeInfo{
 		Status: "unavailable",
 		Engine: "house-ollama",
@@ -486,24 +501,3 @@ func commandNumber(name string, args ...string) (uint64, error) {
 	out, err := exec.Command(name,args...).Output(); if err != nil { return 0, err }
 	return strconv.ParseUint(strings.TrimSpace(string(out)),10,64)
 }
-
-func collectNVIDIA() gpuInfo {
-	info := gpuInfo{Status:"unknown", Source:"nvidia-smi", Devices:[]gpuDevice{}}
-	out, err := exec.Command("nvidia-smi", "--query-gpu=name,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits").Output()
-	if err != nil { return info }
-	rows, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
-	if err != nil || len(rows)==0 { return info }
-	for _, row := range rows {
-		if len(row)!=6 { continue }
-		d := gpuDevice{Name:strings.TrimSpace(row[0])}
-		if n,e:=strconv.ParseUint(strings.TrimSpace(row[1]),10,64); e==nil { d.MemoryTotalBytes=n*1024*1024 }
-		if n,e:=strconv.ParseUint(strings.TrimSpace(row[2]),10,64); e==nil { d.MemoryFreeBytes=n*1024*1024 }
-		if n,e:=strconv.ParseUint(strings.TrimSpace(row[3]),10,64); e==nil { d.MemoryUsedBytes=n*1024*1024 }
-		if n,e:=strconv.ParseFloat(strings.TrimSpace(row[4]),64); e==nil && n>=0 && n<=100 { d.UtilizationPercent=&n }
-		if n,e:=strconv.ParseFloat(strings.TrimSpace(row[5]),64); e==nil && n>=-20 && n<=150 { d.TemperatureCelsius=&n }
-		if d.Name!="" { info.Devices=append(info.Devices,d) }
-	}
-	if len(info.Devices)>0 { info.Status="available" }
-	return info
-}
-
