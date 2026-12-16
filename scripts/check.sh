@@ -27,26 +27,19 @@ if (( ${#go_files[@]} == 0 )); then
   exit 1
 fi
 
-format_diff=""
+format_failed=0
 for go_file in "${go_files[@]}"; do
-  if ! file_diff="$(gofmt -d "$go_file" 2>&1)"; then
-    printf 'gofmt failed for %s:\n%s\n' "$go_file" "$file_diff" >&2
+  if file_diff="$(gofmt -d "$go_file" 2>&1)"; then
+    if [[ -n "$file_diff" ]]; then
+      printf "%s\n" "$file_diff" >&2
+      format_failed=1
+    fi
+  else
+    printf "gofmt failed for %s:\n%s\n" "$go_file" "$file_diff" >&2
     exit 1
   fi
-  if [[ -n "$file_diff" ]]; then
-    format_diff+="$file_diff"
-echo "== Unit tests =="
-go test ./...
-
-echo "== Static analysis =="
-go vet ./...
-
-echo "Local checks passed."
-\n'
-  fi
 done
-if [[ -n "$format_diff" ]]; then
-  printf '%s\n' "$format_diff" >&2
+if (( format_failed )); then
   echo "Go source is not gofmt-clean. Run: make format" >&2
   exit 1
 fi
