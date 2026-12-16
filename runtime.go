@@ -404,7 +404,9 @@ func (rt *houseRuntime) start(ctx context.Context) error {
 
 	libraryDirs := []string{
 		filepath.Join(rt.rootDir, "build", "lib", "ollama"),
+		filepath.Join(rt.rootDir, "build", "lib", "ollama", "cuda_v13"),
 		filepath.Join(rt.rootDir, "lib", "ollama"),
+		filepath.Join(rt.rootDir, "lib", "ollama", "cuda_v13"),
 	}
 	switch runtime.GOOS {
 	case "windows":
