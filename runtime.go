@@ -164,15 +164,8 @@ func ensureHouseRuntime(ctx context.Context, api *apiClient) (*houseRuntime, err
 	if err := api.doLong(ctx, http.MethodGet, endpoint, nil, &manifest); err != nil {
 		return nil, err
 	}
-	if manifest.RuntimeID == "" || manifest.Engine != "house-ollama" ||
-		manifest.Entrypoint == "" || len(manifest.Files) == 0 {
-		return nil, errors.New("House returned an invalid inference runtime manifest")
-	}
-	if manifest.Platform != runtime.GOOS || manifest.Architecture != runtime.GOARCH {
-		return nil, fmt.Errorf(
-			"House runtime targets %s/%s, but this worker is %s/%s",
-			manifest.Platform, manifest.Architecture, runtime.GOOS, runtime.GOARCH,
-		)
+	if err := validateRuntimeManifest(manifest, runtime.GOOS, runtime.GOARCH); err != nil {
+		return nil, err
 	}
 
 	cacheRoot, err := workerRuntimeCacheDir()
@@ -215,14 +208,78 @@ func ensureHouseRuntime(ctx context.Context, api *apiClient) (*houseRuntime, err
 	}, nil
 }
 
+func validateRuntimeManifest(manifest runtimeManifest, goos, goarch string) error {
+	if !manifest.Success || manifest.ProtocolVersion != 2 ||
+		manifest.Engine != "house-ollama" {
+		return errors.New("House returned an unsupported inference runtime manifest")
+	}
+	if manifest.Platform != goos || manifest.Architecture != goarch {
+		return fmt.Errorf(
+			"House runtime targets %s/%s, but this worker is %s/%s",
+			manifest.Platform, manifest.Architecture, goos, goarch,
+		)
+	}
+	if manifest.RuntimeID == "" || len(manifest.RuntimeID) > 192 {
+		return errors.New("House runtime manifest contains an invalid runtime ID")
+	}
+	for _, character := range manifest.RuntimeID {
+		if !(character >= 'a' && character <= 'z') &&
+			!(character >= 'A' && character <= 'Z') &&
+			!(character >= '0' && character <= '9') &&
+			character != '.' && character != '_' && character != '-' {
+			return errors.New("House runtime manifest contains an unsafe runtime ID")
+		}
+	}
+	if err := validateRuntimeRelativePath(manifest.Entrypoint); err != nil {
+		return fmt.Errorf("House runtime manifest entrypoint: %w", err)
+	}
+	if len(manifest.Files) == 0 || len(manifest.Files) > 4096 {
+		return errors.New("House runtime manifest has an invalid file count")
+	}
+
+	const maxRuntimeFileBytes = int64(8 * 1024 * 1024 * 1024)
+	const maxRuntimeTotalBytes = int64(16 * 1024 * 1024 * 1024)
+	var totalBytes int64
+	seen := make(map[string]struct{}, len(manifest.Files))
+	entrypointFound := false
+	for _, file := range manifest.Files {
+		if err := validateRuntimeRelativePath(file.Path); err != nil {
+			return err
+		}
+		if _, exists := seen[file.Path]; exists {
+			return fmt.Errorf("House runtime manifest contains duplicate file path %q", file.Path)
+		}
+		seen[file.Path] = struct{}{}
+		if file.SizeBytes < 0 || file.SizeBytes > maxRuntimeFileBytes ||
+			totalBytes > maxRuntimeTotalBytes-file.SizeBytes {
+			return fmt.Errorf("House runtime manifest file sizes exceed safe limits at %q", file.Path)
+		}
+		totalBytes += file.SizeBytes
+		if len(file.SHA256) != 64 {
+			return fmt.Errorf("House runtime manifest contains an invalid SHA-256 digest for %q", file.Path)
+		}
+		if _, err := hex.DecodeString(file.SHA256); err != nil {
+			return fmt.Errorf("House runtime manifest contains an invalid SHA-256 digest for %q", file.Path)
+		}
+		if file.Path == manifest.Entrypoint && file.Executable {
+			entrypointFound = true
+		}
+	}
+	if !entrypointFound {
+		return errors.New("House runtime manifest does not mark its entrypoint as executable")
+	}
+	return nil
+}
+
 func validateRuntimeRelativePath(value string) error {
-	if value == "" || filepath.IsAbs(value) || strings.Contains(value, "\\") {
+	if value == "" || filepath.IsAbs(value) ||
+		strings.ContainsAny(value, "\\\\:\x00") || strings.HasPrefix(value, "/") {
 		return fmt.Errorf("House runtime manifest contains an invalid path %q", value)
 	}
-	clean := filepath.Clean(filepath.FromSlash(value))
-	if clean == "." || clean == ".." ||
-		strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("House runtime manifest contains an unsafe path %q", value)
+	for _, segment := range strings.Split(value, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return fmt.Errorf("House runtime manifest contains an unsafe path %q", value)
+		}
 	}
 	return nil
 }
