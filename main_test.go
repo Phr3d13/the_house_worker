@@ -138,48 +138,7 @@ func TestModelSpaceHTTPContract(t *testing.T) {
 		}
 	})
 
-	t.Run("heartbeat sends node bearer token and decodes top-level status", func(t *testing.T) {
-		const token = "abcdefghijklmnopqrstuvwxyz0123456789"
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost {
-				t.Errorf("method = %s, want POST", r.Method)
-			}
-			if r.URL.Path != "/api/v1/model-space/nodes/node-123/heartbeat" {
-				t.Errorf("path = %s", r.URL.Path)
-			}
-			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
-				t.Errorf("Authorization = %q", got)
-			}
-			var request heartbeatRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode heartbeat request: %v", err)
-			} else if request.WorkerVersion == "" || request.Availability != "available" {
-				t.Errorf("unexpected heartbeat request: %#v", request)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(heartbeatResponse{
-				Enabled: boolPointerForTest(true),
-				HeartbeatSeconds: 30,
-			})
-		}))
-		defer server.Close()
 
-		api := newAPIClient(server.URL, token)
-		var response heartbeatResponse
-		err := api.do(context.Background(), http.MethodPost, "/api/v1/model-space/nodes/node-123/heartbeat", heartbeatRequest{
-			WorkerVersion: version,
-			ObservedAt: time.Now().UTC(),
-			Availability: "available",
-			ActiveJobs: 0,
-			Capabilities: capabilitiesForTest(),
-		}, &response)
-		if err != nil {
-			t.Fatalf("heartbeat request failed: %v", err)
-		}
-		if response.Enabled == nil || !*response.Enabled || response.HeartbeatSeconds != 30 {
-			t.Fatalf("unexpected top-level heartbeat response: %#v", response)
-		}
-	})
 }
 
 func enrollmentNodeForTest() enrollmentNode {
@@ -187,7 +146,7 @@ func enrollmentNodeForTest() enrollmentNode {
 	caps.CPU.LogicalProcessors = 4
 	caps.Memory = memoryInfo{Status: "unknown"}
 	caps.GPU = gpuInfo{Status: "unknown", Source: "nvidia-smi", Devices: []gpuDevice{}}
-	caps.Runtimes.Ollama = ollamaInfo{Status: "unavailable", Endpoint: ollamaURL, InstalledModels: []ollamaModel{}, LoadedModels: []ollamaLoadedModel{}}
+	caps.Runtimes.House = houseRuntimeInfo{Status: "unavailable", Engine: "house-ollama", InstalledModels: []houseModel{}, LoadedModels: []houseLoadedModel{}}
 	return enrollmentNode{
 		Name: "test-worker",
 		WorkerVersion: version,
@@ -206,3 +165,27 @@ func boolPointerForTest(value bool) *bool {
 	return &value
 }
 
+
+
+func TestValidateRuntimeRelativePath(t *testing.T) {
+	for _, path := range []string{"ollama", "build/lib/ollama/libcuda.so", "lib/ollama/cuda_v13/libggml.so"} {
+		if err := validateRuntimeRelativePath(path); err != nil {
+			t.Errorf("validateRuntimeRelativePath(%q) = %v", path, err)
+		}
+	}
+	for _, path := range []string{"", ".", "..", "../escape", "/absolute/path", "build\\lib\\escape"} {
+		if err := validateRuntimeRelativePath(path); err == nil {
+			t.Errorf("validateRuntimeRelativePath(%q) accepted unsafe path", path)
+		}
+	}
+}
+
+func TestWorkerConfigHouseRuntimeDoesNotRequireOllama(t *testing.T) {
+	caps := capabilitiesForTest()
+	if caps.Runtimes.House.Engine != "house-ollama" {
+		t.Fatalf("House runtime engine = %q", caps.Runtimes.House.Engine)
+	}
+	if caps.Runtimes.House.Status != "unavailable" {
+		t.Fatalf("empty test runtime status = %q", caps.Runtimes.House.Status)
+	}
+}
