@@ -182,6 +182,51 @@ func TestInstallHouseModelRejectsCorruptBlobWithoutInstallingManifest(t *testing
 	}
 }
 
+func TestInstallHouseModelReplacesExistingTagOnlyAfterVerifiedBlobs(t *testing.T) {
+	modelName := "qwen3:4b"
+	blobBytes := []byte("new verified model data")
+	plan, blob, manifest := transferFixture(t, modelName, blobBytes)
+	modelsDir := t.TempDir()
+	t.Setenv("HOUSE_WORKER_MODELS_DIR", modelsDir)
+	manifestPath := filepath.Join(modelsDir, filepath.FromSlash(plan.ManifestPath))
+	if err := os.MkdirAll(filepath.Dir(manifestPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldManifest := []byte(`{"old":"manifest"}`)
+	if err := os.WriteFile(manifestPath, oldManifest, 0600); err != nil {
+		t.Fatal(err)
+	}
+	api := transferTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/manifest"):
+			_ = json.NewEncoder(w).Encode(plan)
+		case strings.HasSuffix(r.URL.Path, "/blob"):
+			if r.URL.Query().Get("transfer_id") != plan.TransferID {
+				t.Errorf("model blob request omitted its transfer grant")
+			}
+			w.Header().Set("Content-Length", strconv.Itoa(len(blobBytes)))
+			_, _ = w.Write(blobBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	if err := installHouseModel(context.Background(), api, modelName, io.Discard); err != nil {
+		t.Fatalf("model tag update failed: %v", err)
+	}
+	updated, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(updated) != string(manifest) {
+		t.Fatal("model tag did not switch to the new verified manifest")
+	}
+	installedBlob := filepath.Join(modelsDir, "blobs", "sha256-"+strings.TrimPrefix(blob.Digest, "sha256:"))
+	if _, err := os.Stat(installedBlob); err != nil {
+		t.Fatalf("new model blob was not installed: %v", err)
+	}
+}
+
 func TestValidateModelTransferPlanAndName(t *testing.T) {
 	plan, _, _ := transferFixture(t, "qwen3:4b", []byte("weights"))
 	if _, err := validateModelTransferPlan(plan, "qwen3:4b"); err != nil {
