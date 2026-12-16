@@ -50,7 +50,7 @@ Remote House addresses require HTTPS. Plain HTTP is allowed only for localhost a
 
 `run` sends an immediate heartbeat and continues at the server-selected interval. Stop with Ctrl+C. HTTP 401, 403, or 404 is treated as an unavailable or revoked node and stops the worker. Transient failures use bounded retries.
 
-`forget` removes the local credential only; an owner must also revoke the node in House Model Space.
+`forget` removes the local credential only; an owner must also revoke the node in House Model Space. Pausing a node in House causes `run` to exit at its next heartbeat; after the owner enables it again, start `house-worker run` manually to reconnect.
 
 ## Reported capabilities
 

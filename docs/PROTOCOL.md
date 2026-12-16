@@ -98,7 +98,7 @@ Response:
 
 ## Owner controls
 
-The House owner WebUI creates enrollment keys with a configurable lifetime from 1 to 60 minutes. Keys are single-use and their raw value is shown only once. Owners can review enrolled workers and recent key status, pause or resume a worker, revoke a worker credential, and revoke unused keys. A revoked worker must pair again using a new key.
+The House owner WebUI creates enrollment keys with a configurable lifetime from 1 to 60 minutes. Keys are single-use and their raw value is shown only once. Owners can review enrolled workers and recent key status, pause or enable a worker, revoke a worker credential, and revoke unused keys. Pausing causes the worker to stop after its next heartbeat; enabling it again does not start the local process, so run `house-worker run` on that machine. A revoked worker must pair again using a new key.
 
 ## Capability semantics
 
