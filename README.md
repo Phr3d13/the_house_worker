@@ -2,7 +2,7 @@
 
 House Worker is an optional native companion that lets an explicitly enrolled machine contribute hardware and **House-managed local inference** to House Model Space. It is separate from the House chat client and runs as an ordinary user process.
 
-**Current scope: v0.2 persistent Model Space inference.** The worker provisions the same House-owned inference runtime used by the House server, verifies every runtime file against House-provided SHA-256 digests, starts that runtime in its own user-space cache, and keeps one authenticated outbound connection to House for inference jobs and streamed results.
+**Current scope: v0.2 persistent Model Space inference.** The worker provisions a House-owned inference runtime selected for the worker's detected hardware, verifies every runtime file against House-provided SHA-256 digests, starts that runtime in its own user-space cache, and keeps one authenticated outbound connection to House for inference jobs and streamed results.
 
 **A worker does not require Ollama to be installed separately.** The executable and its runtime libraries come from House. The worker never launches an Ollama binary from the system PATH and never exposes its local inference daemon to the network.
 
@@ -60,14 +60,16 @@ Pausing a node closes its active Model Space connection immediately. After the o
 
 On first run, the worker asks House for a runtime manifest containing:
 
-- the exact runtime identity and platform/architecture;
+- the exact runtime identity, platform, architecture, and selected backend;
 - the bundled inference executable;
 - required runtime libraries;
-- House's configured inference environment values.
+- House's configured inference environment values and selection explanation.
+
+House chooses from the worker's reported capabilities and the packages it has available. It prefers a compatible accelerator and falls back to a staged CPU package when the preferred backend is unavailable. The worker does not choose packages itself or launch an Ollama binary from the system PATH.
+
+Runtime bundles are staged under `<dataDir>/model-space/runtimes/<platform>-<architecture>/<backend>` (or the directory configured by `HOUSE_MODEL_SPACE_RUNTIME_ROOT`). Backend directory names are `cpu`, `cuda`, `rocm`, `vulkan`, or `metal`. The executable is `ollama.exe` on Windows and `ollama` on Linux/macOS; supporting libraries may be placed under `build/lib/ollama` or `lib/ollama`. A legacy flat bundle under `<platform>-<architecture>` is still supported, but new packages should use the backend-specific layout. House documents the layout and selection behavior in [the Model Space deployment guide](https://github.com/Phr3d13/the_house/blob/main/docs/MODEL_SPACE.md).
 
 Each file is downloaded over the authenticated House connection, written to a private temporary file, SHA-256 verified against the manifest, and atomically renamed into the worker runtime cache.
-
-House serves its bundled runtime directly when the worker matches the House server's platform and architecture. For a different target, the House owner must stage a matching House-managed runtime bundle under `<dataDir>/model-space/runtimes/<platform>-<architecture>` (or the directory configured by `HOUSE_MODEL_SPACE_RUNTIME_ROOT`). The executable is `ollama.exe` on Windows and `ollama` on Linux/macOS; supporting libraries may be placed under `build/lib/ollama` or `lib/ollama`. House documents this layout in [docs/MODEL_SPACE.md](https://github.com/Phr3d13/the_house/blob/main/docs/MODEL_SPACE.md).
 
 Runtime files are cached under `HOUSE_WORKER_RUNTIME_DIR` or the operating system's user cache directory. Model data is kept under `HOUSE_WORKER_MODELS_DIR` or the corresponding user cache directory.
 
@@ -92,7 +94,7 @@ The first implementation intentionally does **not** copy model weights from the 
 
 ## Reported capabilities
 
-The worker reports logical CPU count, host RAM where the platform query succeeds, NVIDIA GPU details when `nvidia-smi` is installed, and the installed/loaded models exposed by its House-managed runtime.
+The worker reports CPU architecture/model and logical processor count, host RAM where the platform query succeeds, GPU vendor/device and driver details where available, detected CUDA/ROCm/Vulkan/Metal backends, and the installed/loaded models exposed by its House-managed runtime. Probes are best-effort: missing optional vendor utilities do not prevent CPU participation.
 
 Hardware numbers are observations, not resource reservations or guaranteed capacity. The worker does not expose its local runtime API to other machines, accept shell commands, or access House memories, conversations, credentials, or general tools.
 
