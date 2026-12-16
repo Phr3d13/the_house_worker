@@ -23,8 +23,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0"
-const ollamaURL = "http://127.0.0.1:11434"
+const version = "0.2.0"
 
 type config struct {
 	Version int    `json:"version"`
@@ -43,7 +42,7 @@ type capabilities struct {
 	Memory memoryInfo `json:"memory"`
 	GPU gpuInfo `json:"gpu"`
 	Runtimes struct {
-		Ollama ollamaInfo `json:"ollama"`
+		House houseRuntimeInfo `json:"house"`
 	} `json:"runtimes"`
 }
 
@@ -68,25 +67,6 @@ type gpuDevice struct {
 	TemperatureCelsius *float64 `json:"temperature_celsius"`
 }
 
-type ollamaInfo struct {
-	Status string `json:"status"`
-	Endpoint string `json:"endpoint"`
-	Version string `json:"version,omitempty"`
-	InstalledModels []ollamaModel `json:"installed_models"`
-	LoadedModels []ollamaLoadedModel `json:"loaded_models"`
-}
-
-type ollamaModel struct {
-	Name string `json:"name"`
-	SizeBytes uint64 `json:"size_bytes"`
-}
-
-type ollamaLoadedModel struct {
-	Name string `json:"name"`
-	VRAMBytes uint64 `json:"size_vram_bytes"`
-	ContextLength uint64 `json:"context_length"`
-}
-
 type enrollmentRequest struct {
 	EnrollmentKey string `json:"enrollment_key"`
 	Node enrollmentNode `json:"node"`
@@ -107,22 +87,10 @@ type enrollmentResponse struct {
 	HeartbeatSeconds int `json:"heartbeat_interval_seconds"`
 }
 
-type heartbeatRequest struct {
-	WorkerVersion string `json:"worker_version"`
-	ObservedAt time.Time `json:"observed_at"`
-	Availability string `json:"availability"`
-	ActiveJobs int `json:"active_jobs"`
-	Capabilities capabilities `json:"capabilities"`
-}
-
-type heartbeatResponse struct {
-	Enabled *bool `json:"enabled"`
-	HeartbeatSeconds int `json:"heartbeat_interval_seconds"`
-}
-
 type apiClient struct {
 	base string
 	token string
+	nodeID string
 	http *http.Client
 }
 
