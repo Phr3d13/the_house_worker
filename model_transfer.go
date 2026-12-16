@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -68,7 +69,7 @@ func validModelTransferName(model string) bool {
 			return false
 		}
 	}
-	return !strings.ContainsAny(model, "\\\\:\x00")
+	return !strings.ContainsAny(model, "\\\\x00")
 }
 
 func listHouseModels(ctx context.Context, api *apiClient) ([]houseModelSummary, error) {
@@ -466,4 +467,8 @@ func formatTransferBytes(value int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB", float64(value)/float64(div), "KMGTPE"[exp])
+}
+
+func runtimeIsUnix() bool {
+	return runtime.GOOS != "windows"
 }
