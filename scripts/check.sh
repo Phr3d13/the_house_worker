@@ -27,15 +27,19 @@ if (( ${#go_files[@]} == 0 )); then
   exit 1
 fi
 
+formatted_file="$(mktemp)"
+format_error_file="$(mktemp)"
+trap 'rm -f "$formatted_file" "$format_error_file"' EXIT
 format_failed=0
 for go_file in "${go_files[@]}"; do
-  if file_diff="$(gofmt -d "$go_file" 2>&1)"; then
-    if [[ -n "$file_diff" ]]; then
-      printf "%s\n" "$file_diff" >&2
+  if gofmt "$go_file" >"$formatted_file" 2>"$format_error_file"; then
+    if ! cmp -s "$go_file" "$formatted_file"; then
+      diff -u "$go_file" "$formatted_file" || true
       format_failed=1
     fi
   else
-    printf "gofmt failed for %s:\n%s\n" "$go_file" "$file_diff" >&2
+    printf "gofmt could not process %s:\n" "$go_file" >&2
+    cat "$format_error_file" >&2
     exit 1
   fi
 done
