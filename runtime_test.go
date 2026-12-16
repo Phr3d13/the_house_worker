@@ -113,22 +113,22 @@ func TestWaitReadyAcceptsHealthyRuntimeWithoutVersionMetadata(t *testing.T) {
 				}
 				requests.Add(1)
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, testCase.response)
+				_, _ = w.Write([]byte(testCase.response))
 			}))
 			defer server.Close()
 
-			runtime := &houseRuntime{
+			runtimeEngine := &houseRuntime{
 				baseURL: server.URL,
 				done:    make(chan struct{}),
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 
-			if err := runtime.waitReady(ctx); err != nil {
+			if err := runtimeEngine.waitReady(ctx); err != nil {
 				t.Fatalf("healthy runtime was rejected: %v", err)
 			}
-			if runtime.version != testCase.wantVersion {
-				t.Fatalf("runtime version = %q, want %q", runtime.version, testCase.wantVersion)
+			if runtimeEngine.version != testCase.wantVersion {
+				t.Fatalf("runtime version = %q, want %q", runtimeEngine.version, testCase.wantVersion)
 			}
 			if got := requests.Load(); got != 1 {
 				t.Fatalf("readiness requests = %d, want 1", got)
