@@ -472,3 +472,20 @@ func formatTransferBytes(value int64) string {
 func runtimeIsUnix() bool {
 	return runtime.GOOS != "windows"
 }
+
+func pairedWorkerAPI() (*apiClient, error) {
+	path, err := configPath()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New("not paired with a House server; run 'house-worker pair' first")
+		}
+		return nil, fmt.Errorf("load worker configuration: %w", err)
+	}
+	api := newAPIClient(cfg.HouseURL, cfg.NodeToken)
+	api.nodeID = cfg.NodeID
+	return api, nil
+}
