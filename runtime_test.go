@@ -165,6 +165,20 @@ func TestValidateRuntimeManifestAcceptsHouseV2Manifest(t *testing.T) {
 	}
 }
 
+func TestValidateRuntimeManifestAcceptsWindowsEntrypointWithoutUnixExecutableFlag(t *testing.T) {
+	manifest := validRuntimeManifestForTest()
+	manifest.Platform = "windows"
+	manifest.Architecture = "amd64"
+	manifest.Entrypoint = "ollama.exe"
+	manifest.Files[0].Path = "ollama.exe"
+	manifest.Files[0].Executable = false
+
+	if err := validateRuntimeManifest(manifest, "windows", "amd64"); err != nil {
+		t.Fatalf("valid Windows runtime manifest rejected: %v", err)
+	}
+}
+
+
 func TestValidateRuntimeManifestRejectsUnsafeOrIncompatibleData(t *testing.T) {
 	tests := []struct {
 		name   string
