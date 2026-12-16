@@ -460,6 +460,7 @@ func collectCapabilities(runtimeEngine *houseRuntime) capabilities {
 	}
 	if runtimeEngine != nil {
 		if info, err := runtimeEngine.info(context.Background()); err == nil {
+			info.Backend = runtimeEngine.manifest.Backend
 			c.Runtimes.House = info
 		}
 	}
