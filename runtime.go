@@ -153,7 +153,7 @@ func workerModelsDir() (string, error) {
 func ensureHouseRuntime(ctx context.Context, api *apiClient) (*houseRuntime, error) {
 	var manifest runtimeManifest
 	endpoint := "/api/v1/model-space/nodes/" + url.PathEscape(api.nodeID) + "/runtime"
-	if err := api.do(ctx, http.MethodGet, endpoint, nil, &manifest); err != nil {
+	if err := api.doLong(ctx, http.MethodGet, endpoint, nil, &manifest); err != nil {
 		return nil, err
 	}
 	if manifest.RuntimeID == "" || manifest.Engine != "house-ollama" ||
