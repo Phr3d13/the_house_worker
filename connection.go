@@ -31,11 +31,22 @@ type workerActiveJob struct {
 }
 
 func workerConnectionLoop(ctx context.Context, api *apiClient, cfg config, runtimeEngine *houseRuntime) error {
-	backoff := 5 * time.Second
+	const initialBackoff = 5 * time.Second
+	backoff := initialBackoff
+	heartbeatInterval := time.Duration(normalizeInterval(cfg.HeartbeatSeconds)) * time.Second
 	for {
-		err := runWorkerConnection(ctx, api, cfg, runtimeEngine)
+		connectedAt := time.Time{}
+		err := runWorkerConnection(ctx, api, cfg, runtimeEngine, func() {
+			connectedAt = time.Now()
+		})
 		if ctx.Err() != nil {
 			return nil
+		}
+		// A connection that survives at least one heartbeat interval was
+		// genuinely established. Start the next recovery cycle at the initial
+		// delay instead of carrying forward stale backoff from an old outage.
+		if shouldResetWorkerReconnectBackoff(connectedAt, time.Now(), heartbeatInterval) {
+			backoff = initialBackoff
 		}
 
 		var statusErr *httpStatusError
@@ -66,8 +77,13 @@ func workerConnectionLoop(ctx context.Context, api *apiClient, cfg config, runti
 	}
 }
 
-func runWorkerConnection(parent context.Context, api *apiClient, cfg config, runtimeEngine *houseRuntime) error {
-	return runWorkerConnectionWithCapabilities(parent, api, cfg, runtimeEngine, collectCapabilities)
+func runWorkerConnection(parent context.Context, api *apiClient, cfg config, runtimeEngine *houseRuntime, onConnected func()) error {
+	return runWorkerConnectionWithCapabilities(parent, api, cfg, runtimeEngine, collectCapabilities, onConnected)
+}
+
+func shouldResetWorkerReconnectBackoff(connectedAt, disconnectedAt time.Time, heartbeatInterval time.Duration) bool {
+	return !connectedAt.IsZero() && heartbeatInterval > 0 &&
+		disconnectedAt.Sub(connectedAt) >= heartbeatInterval
 }
 
 // The injectable capability collector keeps the persistent HTTP handshake
@@ -78,6 +94,7 @@ func runWorkerConnectionWithCapabilities(
 	cfg config,
 	runtimeEngine *houseRuntime,
 	collect func(*houseRuntime) capabilities,
+	onConnected func(),
 ) error {
 	if collect == nil {
 		return errors.New("worker capability collector is required")
@@ -282,6 +299,9 @@ func runWorkerConnectionWithCapabilities(
 				return errors.New("House sent an invalid Model Space hello acknowledgement")
 			}
 			handshakeComplete = true
+			if onConnected != nil {
+				onConnected()
+			}
 		case "ping":
 			if err := writeMessage(map[string]any{"type": "pong"}); err != nil {
 				return err
