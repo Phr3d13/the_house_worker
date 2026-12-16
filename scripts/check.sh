@@ -21,13 +21,13 @@ if (( go_major < 1 || (go_major == 1 && go_minor < 23) )); then
   exit 1
 fi
 
-mapfile -t go_files < <(find . -type f -name '*.go' -not -path './vendor/*' -print | sort)
-if (( ${#go_files[@]} == 0 )); then
+go_files="$(find . -type f -name '*.go' -not -path './vendor/*' -print | sort)"
+if [[ -z "$go_files" ]]; then
   echo "No Go source files found." >&2
   exit 1
 fi
 
-format_diff="$(gofmt -d "${go_files[@]}")"
+format_diff="$(printf '%s\\n' "$go_files" | xargs gofmt -d)"
 if [[ -n "$format_diff" ]]; then
   printf '%s\n' "$format_diff" >&2
   echo "Go source is not gofmt-clean. Run: make format" >&2
