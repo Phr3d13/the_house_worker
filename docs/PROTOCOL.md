@@ -98,7 +98,9 @@ The response contains the exact House-managed runtime identity and a list of fil
 }
 ```
 
-The worker rejects a manifest whose platform or architecture does not match its build.
+The worker rejects a manifest whose protocol version, runtime identity, platform, architecture, entrypoint, file paths, file sizes, or SHA-256 digests fail validation.
+
+House uses Go platform names for workers (`linux`, `windows`, `darwin`) and normalizes its own Windows `win32` name to `windows`. House serves its bundled runtime for a matching host platform/architecture. Other worker targets require an owner-staged bundle under `<dataDir>/model-space/runtimes/<platform>-<architecture>`, or the configured `HOUSE_MODEL_SPACE_RUNTIME_ROOT`. Windows bundles use `ollama.exe`; Linux and macOS bundles use `ollama`. See the [House Model Space deployment guide](https://github.com/Phr3d13/the_house/blob/main/docs/MODEL_SPACE.md).
 
 ## Runtime files
 
